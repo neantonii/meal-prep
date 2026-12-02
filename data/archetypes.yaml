@@ -1,0 +1,72 @@
+# What a meal looks like, per mealtime (docs/planner.md, "Archetypes").
+#
+# A meal is an archetype only when every dish in it fits one of the
+# archetype's roles and every role's count is met (count: [fewest, most],
+# default [1, 1]). A role's pool is recipe categories and/or named
+# recipes; groupings categories can't express (which breakfast dishes go
+# together) live here, not on recipes.
+#
+# A meal no archetype fits (takeout, party leftovers, two proteins) is the
+# mealtime's catch-all: the planner may add dishes from this mealtime's
+# pools to bring it near `target`, and pays a large fixed cost, so it is
+# only used when no archetype can be met.
+#
+# Targets (per meal): lunch and dinner = the average one-dish meal;
+# breakfast = the standard one (overnight oats, boiled eggs, flat white),
+# averaged over the oats; snacks = the average of the two snack meals.
+
+lunch:
+  target: {kcal: 655, protein_g: 54, carbs_g: 69}
+  archetypes:
+    - name: plate
+      roles:
+        - {name: protein, categories: [modular_protein]}
+        - {name: carb, categories: [modular_carb]}
+        - {name: veg, categories: [modular_cooked_veg]}
+    - name: one dish
+      roles:
+        - {name: one dish, categories: [one_dish]}
+
+dinner:
+  target: {kcal: 655, protein_g: 54, carbs_g: 69}
+  archetypes:
+    - name: plate
+      roles:
+        - {name: protein, categories: [modular_protein]}
+        - {name: carb, categories: [modular_carb]}
+        - {name: salad, categories: [fresh_salad_veg]}
+    - name: one dish
+      roles:
+        - {name: one dish, categories: [one_dish]}
+
+breakfast:
+  target: {kcal: 675, protein_g: 34, carbs_g: 66}
+  archetypes:
+    - name: oats breakfast
+      roles:
+        - name: oats
+          recipes:
+            - blueberry-peanut-butter-overnight-oats
+            - granny-smith-maple-walnut-overnight-oats
+            - orange-cranberry-almond-overnight-oats
+        - {name: eggs, recipes: [boiled-eggs-with-mayo]}
+        - {name: coffee, recipes: [flat-white]}
+    - name: hot breakfast
+      roles:
+        - name: main
+          recipes:
+            - fried-eggs-ham-toast
+            - sausage-peas-breakfast
+            - spinach-sun-dried-tomato-feta-egg-muffins
+        - {name: coffee, recipes: [homemade-latte]}
+
+snacks:
+  target: {kcal: 183, protein_g: 16, carbs_g: 24}
+  archetypes:
+    - name: apple and cottage cheese
+      roles:
+        - {name: apple, recipes: [honeycrisp-apple]}
+        - {name: cottage cheese, recipes: [cottage-cheese-snack-bowl]}
+    - name: clementine bowl
+      roles:
+        - {name: bowl, recipes: [cottage-cheese-clementine-bowl]}
