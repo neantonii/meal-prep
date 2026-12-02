@@ -98,92 +98,50 @@ Two shapes cover the terms so far (see "Point system"): an **amount**
 
 What a meal looks like is decided per slot by an **archetype**: an explicit
 choice variable `archetype[slot, a]`, exactly one per slot, among the
-archetypes its mealtime allows. The solver picks the archetype and the
-dishes; the slot pays for how badly its dishes fit the chosen archetype.
-Nothing is enforced, so pinned contents never conflict: at worst the slot
-pays a misfit. Rice every day is a possible plan; it just costs a lot.
+archetypes its mealtime allows plus that mealtime's **catch-all**.
+
+- **An archetype is exact.** A role has a **pool** (recipe categories
+  and/or named recipes) and a **count** (`[fewest, most]`, default
+  `[1, 1]`). The archetype can be chosen only when every dish in the slot
+  fits one of its roles and every role's count is met, pins included. It
+  costs nothing. A pinned dish it has no place for rules it out; there are
+  no misfit points.
+- **The catch-all** takes any dishes: takeout, party leftovers, two
+  proteins. The plan may add dishes from the mealtime's own pools (never
+  a snack at dinner) to bring the meal near the mealtime's **macro
+  target** (kcal, protein, carbs; `target` in `data/archetypes.yaml`).
+  It pays, per quantity, the squared distance as a share of the target
+  (100% off = 1 point, the standard quadratic), plus a **fixed cost
+  larger than everything else the objective can hold** (computed per
+  solve from the other terms' upper bounds). So no saving on leftovers or
+  repeats ever makes a meal the catch-all when an archetype can be met:
+  it is only used where no archetype can (a pin that fits none, or
+  nothing to cook).
+- **Everything stays soft for the diary.** The catch-all always fits, so
+  nothing already in the diary can make planning impossible.
+- **Pins bring their logged macros** (every diary entry has them, takeout
+  included); the catch-all counts them toward the target.
 
 Because the choice is a variable, later terms can act on it: per-day
 preferences (one-dish on Sundays), frequency ("one-dish at most twice a
 week"), diversity of archetypes over the week.
 
-**Class shape** (kept shallow; subclass only for new behaviour, never for
-new data):
-
-```
-Term (protocol)              build(ctx) -> points, name
-└── Archetype (protocol)     fit(ctx, slot) -> points if chosen
-    └── RoleArchetype        roles with target counts and penalties
-        ├── Split            3 roles, one dish each (protein, carb, veg)
-        ├── Single           1 role: one unit from a pool
-        │   └── Bundle       Single whose pool is one fixed set
-        └── (later) flexible kinds, e.g. 2-3 roles, optional extras
-```
-
-- **`RoleArchetype`** does the work. A role has a **pool** (recipes or
-  bundles), a **target count range** (exactly 1; 0-2 for extras) and
-  **missing / extra weights**. Fit = weighted shortfall and excess per role,
-  plus a cost for anything in the slot no role takes. Linear: the
-  shortfall and excess are counted only when the archetype is chosen.
-- **Strict vs flexible is a weight, not a class.** A breakfast bundle has
-  high missing and extra weights; a plate moderate ones, so the solver can
-  leave the pattern when it really pays. "Hard" is a very large weight; no
-  archetype is a hard constraint.
-- **Pool units can be bundles**: a set of recipes eaten together is one
-  unit (a breakfast set, apple + cottage cheese). Half a bundle pays its
-  missing items. Bundles are authored data (the unused `Meal` bundles,
-  `meals/*.yaml`, revived for this; `docs/spikes/meal-composition.md`).
-- **Extensions add named terms on top of the fit**, e.g. a Split with
-  pairing rules (requirement P1, rice-stick noodles only with minced meat:
-  a penalty on that protein-carb pair), or a balanced-plate nutrient term.
-- **Preferences on units** use the same machinery: oats on Mon / Wed / Fri
-  (B1) is a per-weekday cost on one pool unit.
-- **Archetype base cost**: plates slightly preferred over one-dish, etc.
-
-**Configuration** (data, not code): which archetypes each mealtime allows,
-with their pools and weights. Pools that differ by mealtime (cooked veg at
-lunch, salad at dinner) are configuration, not subclasses.
-
-```yaml
-archetypes:
-  lunch:
-    - split:  {protein: modular_protein, carb: modular_carb, veg: modular_cooked_veg}
-    - single: {pool: one_dish, base_cost: 0.5}
-  dinner:
-    - split:  {protein: modular_protein, carb: modular_carb, veg: fresh_salad_veg}
-    - single: {pool: one_dish, base_cost: 0.5}
-  breakfast:
-    - single: {pool: [oats-set, eggs-set, sausage-set], strict: true}
-  snacks:
-    - bundle: apple-cottage
-```
-
-Takeout needs an archetype too, or the planner would "complete" a takeout
-dinner with a plate around it: **eat out**, a Single whose pool is any
-takeout entry, allowed at lunch and dinner. The planner never picks it for
-an empty slot (takeout can't be planned); it matches pinned takeout at no
-cost.
-
-Starting weights (points; a leftover portion and a next-day repeat are 1):
-
-| Archetype role | missing | extra |
-|---|---|---|
-| Split: protein, carb | 5 | 3 |
-| Split: veg | 3 | 1 |
-| Single: one-dish | 5 | 3 |
-| Bundle item (breakfast, strict) | 5 | 5 |
-| Snack bundle item | 1 | 0.5 |
-| Anything no role takes | – | 1 |
+**Configuration** (data, not code), `data/archetypes.yaml`: per mealtime
+the catch-all's `target` and the archetypes with their roles. Pools that
+differ by mealtime (cooked veg at lunch, salad at dinner) are
+configuration. Targets: lunch and dinner = the average one-dish meal,
+breakfast = the standard one (overnight oats, boiled eggs, flat white),
+snacks = the average snack meal.
 
 ### Where the first version's rules go
 
 | First version | In this model |
 |---|---|
-| Hard template per empty slot (exactly one option, its roles) | `archetype[slot, a]` + `RoleArchetype` fit (soft) |
-| Breakfast presets | Single over breakfast bundles, strict weights |
-| Lunch / dinner "plate" and "one dish" options | Split and Single archetypes, per-mealtime pools |
-| Snacks: fixed pair + any other snack | Bundle apple + cottage cheese; extras later |
-| Slots holding anything skipped | gone: their meals are pins, the slot is completed or pays a misfit |
+| Hard template per empty slot (exactly one option, its roles) | `archetype[slot, a]`: an exact archetype, or the catch-all (macro target, large fixed cost) |
+| Breakfast presets | breakfast archetypes with named-recipe roles |
+| Lunch / dinner "plate" and "one dish" options | plate and one-dish archetypes, per-mealtime pools |
+| Snacks: fixed pair + any other snack | apple + cottage cheese, or the clementine bowl |
+| Slots holding anything skipped | gone: their meals are pins; the slot is completed to an archetype, or is the catch-all |
 | `eaten` set (once-a-day, repeats) | gone: pinned `x`, the terms read all `x` alike |
 | Once a day (hard) | event term, 5 points per extra use in a day |
 | Next-day repeat (1 point, special-cased for fixed days) | event term over all `x`, history days included |
@@ -220,13 +178,13 @@ Starting weights (points; a leftover portion and a next-day repeat are 1):
   sends every planned meal from today on back to Unassigned, and leaves
   past days alone. A cooked session keeps its batches (a fact). Accept
   clears both flags; removing a batch takes a planned one first.
-- **Additions never overfill a role**: what the plan adds under the chosen
-  archetype fits in the room the pins leave (a hard limit on additions
-  only, never on pins), and it only adds dishes the chosen archetype
-  takes. Shortfall is linear (`short ≥ target × chosen − count`), pinned
-  excess and pinned unknown dishes are a constant × the choice. This keeps
-  the bound tight: a 7-day plan is proven optimal in 1-3 s (a big-M
-  version timed out at 10 s with poor plans).
+- **Plain linear links, no enforcement literals**: a dish is added only
+  under an archetype that takes it or the catch-all (`added ≤ room ×
+  Σ takers`), role counts are `count ≥ fewest × chosen` and `count ≤ most
+  + slack × (1 − chosen)`, and the catch-all's measured macros are pulled
+  to the target when it is not chosen. A first version with
+  `only_enforce_if` gave the LP no bound: it hit the 10 s limit with a
+  catch-all in most slots. Linear, a 7-day plan solves in under 1 s.
 - **A session the horizon cuts off** pays 1% of the leftover points, so
   its batches stay just enough (with no charge at all the solver cooked
   arbitrary batches into Unassigned).
@@ -238,12 +196,14 @@ Starting weights (points; a leftover portion and a next-day repeat are 1):
 ### Scoring and Explain
 
 The same model scores any week ahead, the planner's meals and yours alike:
-every dish is pinned, no batch changes, each meal is read as its closest
-archetype, and the hard rules are checked and reported instead of
+every dish is pinned, no batch changes, each meal is read as an
+archetype it meets or as the catch-all, and the hard rules are checked and reported instead of
 enforced (so an inconsistent file still gets a bill). Every term labels
 its points with a place (a meal, a day or a session) and a reason, so
 the result is a bill: total, points per term, and lines such as "Sat
-dinner · plate: 1 extra protein · 3". An empty meal is not planned yet and
+dinner · no archetype fits: catch-all" and "catch-all: protein off
+target". A hand-made meal missing a part meets no archetype, so it reads
+as the catch-all: its fixed cost dwarfs every other line. An empty meal is not planned yet and
 costs nothing when scoring. `GET /api/plan/explain` serves it; the week
 page's **Explain** toggle shows the bill and tags each meal with its
 archetype and points. Next: "why not something else?" per meal (free one
@@ -287,7 +247,7 @@ reports its points per term, so a strange plan can be explained.
 
 | Term | Shape | Parameters | Status |
 |---|---|---|---|
-| Archetype fit | event | per role (Archetypes) | next (hard templates in the first version) |
+| Archetype fit | event + amount | catch-all: fixed cost above all other terms, plus squared distance to the mealtime target (kcal, protein, carbs) | built (archetypes exact) |
 | Same recipe twice in a day | event | 5 points | next (hard in the first version) |
 | Archetype preferences | event | per day / frequency | later |
 | Leftover portion | event | 1 point each | first version |

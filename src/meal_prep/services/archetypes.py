@@ -8,26 +8,35 @@ finds at least one recipe, and no recipe fits two roles of one archetype
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from types import MappingProxyType
 
 from meal_prep.dtos.archetypes import ArchetypeDTO, ArchetypesDTO, RoleDTO
 from meal_prep.enums import Mealtime
-from meal_prep.models.archetype import TAKEOUT, Archetype, Role
+from meal_prep.models.archetype import Archetype, MealMacros, Role
 from meal_prep.models.recipe import Recipe
 
 
-def prepare_archetypes(
-    dto: ArchetypesDTO, recipes: Mapping[str, Recipe]
-) -> Mapping[Mealtime, tuple[Archetype, ...]]:
-    """The archetypes per mealtime, validated against ``recipes``."""
-    return MappingProxyType(
-        {
-            mealtime: tuple(
-                _archetype(a, recipes, mealtime) for a in getattr(dto, mealtime.value)
-            )
-            for mealtime in Mealtime
-        }
-    )
+@dataclass(frozen=True, slots=True)
+class MealShapes:
+    """Every mealtime's archetypes and its catch-all target."""
+
+    archetypes: Mapping[Mealtime, tuple[Archetype, ...]]
+    targets: Mapping[Mealtime, MealMacros]
+
+
+def prepare_archetypes(dto: ArchetypesDTO, recipes: Mapping[str, Recipe]) -> MealShapes:
+    """The archetypes and targets per mealtime, checked against ``recipes``."""
+    archetypes: dict[Mealtime, tuple[Archetype, ...]] = {}
+    targets: dict[Mealtime, MealMacros] = {}
+    for mealtime in Mealtime:
+        entry = getattr(dto, mealtime.value)
+        archetypes[mealtime] = tuple(
+            _archetype(a, recipes, mealtime) for a in entry.archetypes
+        )
+        target = entry.target
+        targets[mealtime] = MealMacros(target.kcal, target.protein_g, target.carbs_g)
+    return MealShapes(MappingProxyType(archetypes), MappingProxyType(targets))
 
 
 def _archetype(
@@ -42,13 +51,7 @@ def _archetype(
                 f"{where}: recipe '{recipe.id}' fits roles {', '.join(fits)}; "
                 "a dish may fit one role only"
             )
-    return Archetype(
-        dto.name,
-        roles,
-        base_cost=dto.base_cost,
-        unknown=dto.unknown,
-        plannable=dto.plannable,
-    )
+    return Archetype(dto.name, roles)
 
 
 def _role(dto: RoleDTO, recipes: Mapping[str, Recipe], where: str) -> Role:
@@ -60,13 +63,9 @@ def _role(dto: RoleDTO, recipes: Mapping[str, Recipe], where: str) -> Role:
     role = Role(
         dto.name,
         categories=frozenset(dto.categories),
-        recipe_ids=frozenset(dto.recipes) | ({TAKEOUT} if dto.takeout else set()),
+        recipe_ids=frozenset(dto.recipes),
         count=dto.count,
-        missing=dto.missing,
-        extra=dto.extra,
     )
-    if not dto.takeout and not any(
-        role.accepts(r.id, r.category) for r in recipes.values()
-    ):
+    if not any(role.accepts(r.id, r.category) for r in recipes.values()):
         raise ValueError(f"{where}, role '{dto.name}': no recipe fits it")
     return role

@@ -14,8 +14,8 @@ from meal_prep.models.ingredient import MacrosInfo, Package
 from meal_prep.models.recipe import Recipe, RecipeIngredient
 from meal_prep.planner.plan import (
     TAKEOUT,
-    Archetype,
     Batch,
+    MealMacros,
     Pin,
     Plan,
     Problem,
@@ -92,15 +92,15 @@ def _day(offset: int) -> datetime.date:
 
 _PLATE = split(
     "plate",
-    Role("protein", frozenset({P}), missing=5, extra=3),
-    Role("carb", frozenset({C}), missing=5, extra=3),
-    Role("veg", frozenset({V}), missing=3, extra=1),
+    Role("protein", frozenset({P})),
+    Role("carb", frozenset({C})),
+    Role("veg", frozenset({V})),
 )
-_ONE_DISH = single("one dish", Role("dish", frozenset({D}), missing=5, extra=3), 0.5)
-_EAT_OUT = Archetype(
-    "eat out", (Role("takeout", recipe_ids=frozenset({TAKEOUT})),), plannable=False
-)
-_LUNCHES = {LUNCH: (_PLATE, _ONE_DISH, _EAT_OUT)}
+_ONE_DISH = single("one dish", Role("dish", frozenset({D})))
+_LUNCHES = {LUNCH: (_PLATE, _ONE_DISH)}
+# Every test recipe is 200 g of the same food: per batch 200 kcal, 20 g
+# protein, 40 g carbs, split over its servings.
+_TARGET = {LUNCH: MealMacros(600, 60, 120)}
 
 _RECIPES = [
     _recipe("chicken", P, servings=2),
@@ -112,6 +112,7 @@ _RECIPES = [
     _recipe("beans", V, servings=2),
     _recipe("broccoli", V, servings=2),
     _recipe("soup", D, servings=3),
+    _recipe("apple", RecipeCategory.SNACKS),
 ]
 
 
@@ -124,6 +125,7 @@ def _problem(days: int = 1, **fields) -> Problem:
         batches=fields.pop("batches", ()),
         sessions=fields.pop("sessions", (THU,)),
         archetypes=fields.pop("archetypes", _LUNCHES),
+        targets=fields.pop("targets", _TARGET),
         **fields,
     )
 
@@ -140,7 +142,7 @@ def test_an_empty_slot_gets_a_whole_archetype():
     result = plan(_RECIPES, _problem())
     meal = _added(result)
     assert sorted(_category(r) for r in meal) in ([C, V, P], [D])
-    assert dict(result.points)["archetype fit"] <= 0.5  # at most a base cost
+    assert dict(result.points)["archetype fit"] == 0
 
 
 def test_a_half_filled_meal_is_completed_around_its_pin():
@@ -148,28 +150,43 @@ def test_a_half_filled_meal_is_completed_around_its_pin():
     result = plan(_RECIPES, _problem(pins=pins, batches=(Batch(THU, "fish", 1, 1),)))
     added = _added(result)
     assert sorted(_category(r) for r in added) == [C, V]  # no second protein
-    assert dict(result.points)["archetype fit"] == 0
+    assert result.archetypes == ((THU, LUNCH, "plate"),)
 
 
-def test_pins_that_break_the_archetype_cost_points_never_infeasibility():
-    # Two proteins placed by hand: the slot pays an excess, the plan adds
-    # a carb and a veg and nothing else.
+def test_a_meal_no_archetype_fits_is_the_catch_all_never_infeasible():
+    # Two proteins placed by hand fit no archetype: the catch-all adds dishes
+    # toward the lunch target (fish 200 + beef 100 kcal, target 600).
     pins = (Pin(THU, LUNCH, "fish", THU), Pin(THU, LUNCH, "beef", THU))
     batches = (Batch(THU, "fish", 1, 1), Batch(THU, "beef", 1, 2, unassigned=1))
     result = plan(_RECIPES, _problem(pins=pins, batches=batches))
-    assert sorted(_category(r) for r in _added(result)) == [C, V]
-    assert dict(result.points)["archetype fit"] == 3  # one extra protein
+    assert result.archetypes == ((THU, LUNCH, "catch-all"),)
+    assert _added(result)  # something to reach the target
+    assert "apple" not in _added(result)  # only lunch's pools
 
 
-def test_takeout_is_matched_and_left_alone():
-    result = plan(_RECIPES, _problem(pins=(Pin(THU, LUNCH, TAKEOUT),)))
+def test_takeout_on_target_is_left_alone():
+    takeout = Pin(THU, LUNCH, TAKEOUT, macros=MealMacros(600, 60, 120))
+    result = plan(_RECIPES, _problem(pins=(takeout,)))
     assert _added(result) == []
-    assert result.archetypes == ((THU, LUNCH, "eat out"),)
+    assert result.archetypes == ((THU, LUNCH, "catch-all"),)
 
 
-def test_eat_out_is_never_chosen_for_an_empty_slot():
-    result = plan(_RECIPES, _problem())
-    assert result.archetypes[0][2] != "eat out"
+def test_party_leftovers_short_of_the_target_get_dishes_around_them():
+    leftovers = Pin(THU, LUNCH, TAKEOUT, macros=MealMacros(200, 20, 40))
+    result = plan(_RECIPES, _problem(pins=(leftovers,)))
+    assert result.archetypes == ((THU, LUNCH, "catch-all"),)
+    assert _added(result)
+
+
+def test_the_catch_all_is_never_chosen_when_an_archetype_can_be_met():
+    result = plan(_RECIPES, _problem(days=3))
+    assert all(name != "catch-all" for _, _, name in result.archetypes)
+
+
+def test_with_nothing_to_cook_a_slot_is_an_empty_catch_all():
+    result = plan(_RECIPES, _problem(sessions=()))
+    assert result.placements == ()
+    assert result.archetypes == ((THU, LUNCH, "catch-all"),)
 
 
 def test_unassigned_stock_is_used_before_cooking():
@@ -261,14 +278,27 @@ def test_scoring_adds_nothing_and_itemizes_the_bill():
     batches = (Batch(THU, "fish", 1, 1), Batch(THU, "rice", 1, 1))
     result = score(_RECIPES, _problem(pins=pins, batches=batches))
     assert result.placements == () and result.cooks == ()
-    assert result.archetypes == ((THU, LUNCH, "plate"),)
-    (line,) = result.lines
-    assert (line.term, line.reason, line.points) == (
-        "archetype fit",
-        "plate: veg missing",
-        3,
+    # A plate missing its veg meets no archetype: it is read as the
+    # catch-all, charged its fixed cost and its distance to the target.
+    assert result.archetypes == ((THU, LUNCH, "catch-all"),)
+    reasons = {line.reason for line in result.lines}
+    assert "no archetype fits: catch-all" in reasons
+    assert "catch-all: kcal off target" in reasons
+    assert all((line.date, line.mealtime) == (THU, LUNCH) for line in result.lines)
+
+
+def test_scoring_a_met_archetype_costs_nothing():
+    from meal_prep.planner.solver import score
+
+    pins = tuple(Pin(THU, LUNCH, rid, THU) for rid in ("fish", "rice", "beans"))
+    batches = (
+        Batch(THU, "fish", 1, 1),
+        Batch(THU, "rice", 1, 1),
+        Batch(THU, "beans", 1, 2, unassigned=1),
     )
-    assert (line.date, line.mealtime) == (THU, LUNCH)
+    result = score(_RECIPES, _problem(pins=pins, batches=batches))
+    assert result.archetypes == ((THU, LUNCH, "plate"),)
+    assert dict(result.points)["archetype fit"] == 0
 
 
 def test_scoring_charges_repeats_and_leftovers_where_they_happen():

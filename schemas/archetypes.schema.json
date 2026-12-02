@@ -2,26 +2,13 @@
   "$defs": {
     "ArchetypeDTO": {
       "additionalProperties": false,
-      "description": "One meal shape: its roles and what choosing it costs.",
+      "description": "One meal shape: every dish fits a role, every role's count is met.",
       "properties": {
-        "base_cost": {
-          "default": 0.0,
-          "description": "Points for choosing this archetype at all",
-          "minimum": 0,
-          "title": "Base Cost",
-          "type": "number"
-        },
         "name": {
           "description": "Shown in plan explanations",
           "minLength": 1,
           "title": "Name",
           "type": "string"
-        },
-        "plannable": {
-          "default": true,
-          "description": "The planner may choose it for an empty slot (false: it only matches meals already there, like eating out)",
-          "title": "Plannable",
-          "type": "boolean"
         },
         "roles": {
           "description": "The parts of the meal; a dish fits one",
@@ -31,13 +18,6 @@
           "minItems": 1,
           "title": "Roles",
           "type": "array"
-        },
-        "unknown": {
-          "default": 1.0,
-          "description": "Points per dish no role takes",
-          "minimum": 0,
-          "title": "Unknown",
-          "type": "number"
         }
       },
       "required": [
@@ -45,6 +25,62 @@
         "roles"
       ],
       "title": "ArchetypeDTO",
+      "type": "object"
+    },
+    "MealTargetDTO": {
+      "additionalProperties": false,
+      "description": "What one meal of a mealtime should bring, for the catch-all.",
+      "properties": {
+        "carbs_g": {
+          "description": "Carbohydrates per meal, grams",
+          "exclusiveMinimum": 0,
+          "title": "Carbs G",
+          "type": "number"
+        },
+        "kcal": {
+          "description": "Calories per meal",
+          "exclusiveMinimum": 0,
+          "title": "Kcal",
+          "type": "number"
+        },
+        "protein_g": {
+          "description": "Protein per meal, grams",
+          "exclusiveMinimum": 0,
+          "title": "Protein G",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kcal",
+        "protein_g",
+        "carbs_g"
+      ],
+      "title": "MealTargetDTO",
+      "type": "object"
+    },
+    "MealtimeDTO": {
+      "additionalProperties": false,
+      "description": "One mealtime: its archetypes and the catch-all's macro target.",
+      "properties": {
+        "archetypes": {
+          "description": "The meal shapes this mealtime chooses from",
+          "items": {
+            "$ref": "#/$defs/ArchetypeDTO"
+          },
+          "minItems": 1,
+          "title": "Archetypes",
+          "type": "array"
+        },
+        "target": {
+          "$ref": "#/$defs/MealTargetDTO",
+          "description": "Macro target of a meal no archetype fits"
+        }
+      },
+      "required": [
+        "target",
+        "archetypes"
+      ],
+      "title": "MealtimeDTO",
       "type": "object"
     },
     "RecipeCategory": {
@@ -62,7 +98,7 @@
     },
     "RoleDTO": {
       "additionalProperties": false,
-      "description": "One part of a meal: a pool of dishes and how many it wants.",
+      "description": "One part of a meal: a pool of dishes and how many it takes.",
       "properties": {
         "categories": {
           "description": "Every recipe of these categories",
@@ -77,7 +113,7 @@
             1,
             1
           ],
-          "description": "[fewest, most] dishes the role wants",
+          "description": "[fewest, most] dishes the role takes",
           "maxItems": 2,
           "minItems": 2,
           "prefixItems": [
@@ -90,18 +126,6 @@
           ],
           "title": "Count",
           "type": "array"
-        },
-        "extra": {
-          "description": "Points per dish over most",
-          "minimum": 0,
-          "title": "Extra",
-          "type": "number"
-        },
-        "missing": {
-          "description": "Points per dish short of fewest",
-          "minimum": 0,
-          "title": "Missing",
-          "type": "number"
         },
         "name": {
           "description": "Shown in plan explanations",
@@ -116,59 +140,41 @@
           },
           "title": "Recipes",
           "type": "array"
-        },
-        "takeout": {
-          "default": false,
-          "description": "Takes a takeout meal (eating out)",
-          "title": "Takeout",
-          "type": "boolean"
         }
       },
       "required": [
-        "name",
-        "missing",
-        "extra"
+        "name"
       ],
       "title": "RoleDTO",
       "type": "object"
     }
   },
   "additionalProperties": false,
-  "description": "The archetypes each mealtime chooses from, ``data/archetypes.yaml``.",
+  "description": "Every mealtime's archetypes and target, ``data/archetypes.yaml``.",
   "properties": {
     "breakfast": {
-      "description": "The archetypes breakfast chooses from",
-      "items": {
-        "$ref": "#/$defs/ArchetypeDTO"
-      },
-      "title": "Breakfast",
-      "type": "array"
+      "$ref": "#/$defs/MealtimeDTO",
+      "description": "Breakfast"
     },
     "dinner": {
-      "description": "The archetypes dinner chooses from",
-      "items": {
-        "$ref": "#/$defs/ArchetypeDTO"
-      },
-      "title": "Dinner",
-      "type": "array"
+      "$ref": "#/$defs/MealtimeDTO",
+      "description": "Dinner"
     },
     "lunch": {
-      "description": "The archetypes lunch chooses from",
-      "items": {
-        "$ref": "#/$defs/ArchetypeDTO"
-      },
-      "title": "Lunch",
-      "type": "array"
+      "$ref": "#/$defs/MealtimeDTO",
+      "description": "Lunch"
     },
     "snacks": {
-      "description": "The archetypes snacks chooses from",
-      "items": {
-        "$ref": "#/$defs/ArchetypeDTO"
-      },
-      "title": "Snacks",
-      "type": "array"
+      "$ref": "#/$defs/MealtimeDTO",
+      "description": "Snacks"
     }
   },
+  "required": [
+    "breakfast",
+    "lunch",
+    "dinner",
+    "snacks"
+  ],
   "title": "ArchetypesDTO",
   "type": "object"
 }

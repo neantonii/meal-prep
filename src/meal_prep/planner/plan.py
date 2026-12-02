@@ -2,7 +2,7 @@
 
 Input: the days to plan (and the history days before them), what is
 already in each slot (pins), the sessions with their batches and stock,
-and the archetypes each mealtime allows. Output: the dishes the plan adds
+and the archetypes each mealtime allows with its catch-all macro target. Output: the dishes the plan adds
 per slot (with the session they come from), the batches each session
 cooks, and the points per term.
 
@@ -16,9 +16,10 @@ import datetime
 from dataclasses import dataclass, field
 
 from meal_prep.enums import Mealtime
-from meal_prep.models.archetype import TAKEOUT, Archetype, Role
+from meal_prep.models.archetype import TAKEOUT, Archetype, MealMacros, Role
 
-__all__ = ["TAKEOUT", "Archetype", "Role"]  # re-exported for planner users
+# Re-exported for planner users.
+__all__ = ["TAKEOUT", "Archetype", "MealMacros", "Role"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,12 +35,14 @@ class Slot:
 class Pin:
     """A dish already in a slot: a recipe portion of a session (``session``
     ``None`` for an older meal without one), or takeout (``recipe_id`` is
-    ``TAKEOUT``). Pins only fix variables."""
+    ``TAKEOUT``). Pins only fix variables. ``macros``: what it brings as
+    logged (``None``: count the recipe's portion, or nothing for takeout)."""
 
     date: datetime.date
     mealtime: Mealtime
     recipe_id: str
     session: datetime.date | None = None
+    macros: MealMacros | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,14 +65,14 @@ class Batch:
     freezer_friendly: bool | None = None
 
 
-def split(name: str, *roles: Role, base_cost: float = 0.0) -> Archetype:
+def split(name: str, *roles: Role) -> Archetype:
     """Several roles, one dish each (a plate: protein + carb + veg)."""
-    return Archetype(name, roles, base_cost=base_cost)
+    return Archetype(name, roles)
 
 
-def single(name: str, role: Role, base_cost: float = 0.0) -> Archetype:
+def single(name: str, role: Role) -> Archetype:
     """One dish from one pool (a one-dish meal)."""
-    return Archetype(name, (role,), base_cost=base_cost)
+    return Archetype(name, (role,))
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +101,7 @@ class Problem:
     batches: tuple[Batch, ...]
     sessions: tuple[datetime.date, ...]
     archetypes: dict[Mealtime, tuple[Archetype, ...]]
+    targets: dict[Mealtime, MealMacros] = field(default_factory=dict)
     truncated: frozenset[datetime.date] = frozenset()
     weights: Weights = field(default_factory=Weights)
 

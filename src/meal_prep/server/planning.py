@@ -18,7 +18,7 @@ from collections import Counter
 from meal_prep.dtos.log import TakeoutEntryDTO
 from meal_prep.enums import Mealtime
 from meal_prep.models.library import Library
-from meal_prep.planner.plan import TAKEOUT, Batch, Pin, Plan, Problem, Slot
+from meal_prep.planner.plan import TAKEOUT, Batch, MealMacros, Pin, Plan, Problem, Slot
 from meal_prep.planner.solver import NoPlanError, plan, score
 from meal_prep.services import prep
 
@@ -57,15 +57,22 @@ def plan_problem(diary: prep.Diary, policy: prep.Policy, library: Library) -> Pr
             for mealtime in Mealtime:
                 for entry in getattr(logged, mealtime.value) or ():
                     seen = (logged.date, mealtime) in in_model
+                    brings = MealMacros(
+                        entry.calories_kcal, entry.protein_g, entry.carbs_g
+                    )
                     if isinstance(entry, TakeoutEntryDTO):
                         if seen:
-                            pins.append(Pin(logged.date, mealtime, TAKEOUT))
+                            pins.append(
+                                Pin(logged.date, mealtime, TAKEOUT, macros=brings)
+                            )
                         continue
                     session = (
                         session_dates.get(entry.session) if entry.session else None
                     )
                     if seen:
-                        pins.append(Pin(logged.date, mealtime, entry.recipe, session))
+                        pins.append(
+                            Pin(logged.date, mealtime, entry.recipe, session, brings)
+                        )
                     elif session is not None:
                         on_days[(session, entry.recipe)] += 1
 
@@ -104,6 +111,7 @@ def plan_problem(diary: prep.Diary, policy: prep.Policy, library: Library) -> Pr
         batches=tuple(batches),
         sessions=tuple(sorted(cookable)),
         archetypes=dict(library.archetypes),
+        targets=dict(library.meal_targets),
         truncated=frozenset(s for s in cookable if prep.next_session_day(s) > end),
     )
 

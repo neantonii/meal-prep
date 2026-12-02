@@ -153,12 +153,10 @@ def test_explain_scores_the_week_ahead_whoever_placed_it(client: TestClient):
     bill = _ok(client.get("/api/plan/explain"))
     assert bill["start"] == "2026-11-05" and bill["problems"] == []
     (friday,) = [m for m in bill["meals"] if m["date"] == "2026-11-06"]
-    assert (friday["mealtime"], friday["archetype"], friday["points"]) == (
-        "lunch",
-        "plate",
-        3,
-    )
-    assert any(line["reason"] == "plate: veg missing" for line in bill["lines"])
+    assert (friday["mealtime"], friday["archetype"]) == ("lunch", "catch-all")
+    assert friday["points"] > 0
+    reasons = {line["reason"] for line in bill["lines"]}
+    assert "no archetype fits: catch-all" in reasons
 
     _plan(client)
     planned = _ok(client.get("/api/plan/explain"))
