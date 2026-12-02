@@ -62,13 +62,12 @@ def load_library(
             for meal_id, dto in load_all_meals(Path(meals_dir)).items()
         }
 
-    archetypes = prepare_archetypes(
-        load_archetypes(data_path / "archetypes.yaml"), recipes
-    )
+    shapes = prepare_archetypes(load_archetypes(data_path / "archetypes.yaml"), recipes)
 
     return Library(
         ingredients=MappingProxyType(ingredients),
         recipes=MappingProxyType(recipes),
         meals=MappingProxyType(meals),
-        archetypes=archetypes,
+        archetypes=shapes.archetypes,
+        meal_targets=shapes.targets,
     )

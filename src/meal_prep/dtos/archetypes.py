@@ -2,11 +2,12 @@
 
 What a meal looks like, per mealtime (``docs/planner.md``, "Archetypes"):
 each archetype is a set of roles, each role a pool of dishes (recipe
-categories and named recipes) with a target count and the points for
-each dish short of or over it. Groupings that categories can't express
-(which breakfasts go together) live here, never on recipes. Parsing of
-the file lives in ``meal_prep.adapters.archetypes``; cross-checks against
-the recipes in ``meal_prep.services.archetypes``.
+categories and named recipes) with a count. A meal no archetype fits is
+planned against its mealtime's macro target instead (the catch-all).
+Groupings categories can't express (which breakfast dishes go together)
+live here, never on recipes. Parsing of the file lives in
+``meal_prep.adapters.archetypes``; cross-checks against the recipes in
+``meal_prep.services.archetypes``.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from meal_prep.enums import RecipeCategory
 
 
 class RoleDTO(BaseModel):
-    """One part of a meal: a pool of dishes and how many it wants."""
+    """One part of a meal: a pool of dishes and how many it takes."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -29,14 +30,9 @@ class RoleDTO(BaseModel):
     recipes: list[str] = Field(
         default_factory=list, description="Named recipe ids, on top of categories"
     )
-    takeout: bool = Field(
-        default=False, description="Takes a takeout meal (eating out)"
-    )
     count: tuple[int, int] = Field(
-        default=(1, 1), description="[fewest, most] dishes the role wants"
+        default=(1, 1), description="[fewest, most] dishes the role takes"
     )
-    missing: float = Field(..., ge=0, description="Points per dish short of fewest")
-    extra: float = Field(..., ge=0, description="Points per dish over most")
 
     @field_validator("recipes")
     @classmethod
@@ -45,7 +41,7 @@ class RoleDTO(BaseModel):
 
     @model_validator(mode="after")
     def check_pool_and_count(self) -> RoleDTO:
-        if not (self.categories or self.recipes or self.takeout):
+        if not (self.categories or self.recipes):
             raise ValueError(f"role '{self.name}' has an empty pool")
         low, high = self.count
         if not 0 <= low <= high:
@@ -54,7 +50,7 @@ class RoleDTO(BaseModel):
 
 
 class ArchetypeDTO(BaseModel):
-    """One meal shape: its roles and what choosing it costs."""
+    """One meal shape: every dish fits a role, every role's count is met."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -62,33 +58,37 @@ class ArchetypeDTO(BaseModel):
     roles: list[RoleDTO] = Field(
         ..., min_length=1, description="The parts of the meal; a dish fits one"
     )
-    base_cost: float = Field(
-        default=0.0, ge=0, description="Points for choosing this archetype at all"
+
+
+class MealTargetDTO(BaseModel):
+    """What one meal of a mealtime should bring, for the catch-all."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kcal: float = Field(..., gt=0, description="Calories per meal")
+    protein_g: float = Field(..., gt=0, description="Protein per meal, grams")
+    carbs_g: float = Field(..., gt=0, description="Carbohydrates per meal, grams")
+
+
+class MealtimeDTO(BaseModel):
+    """One mealtime: its archetypes and the catch-all's macro target."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target: MealTargetDTO = Field(
+        ..., description="Macro target of a meal no archetype fits"
     )
-    unknown: float = Field(
-        default=1.0, ge=0, description="Points per dish no role takes"
-    )
-    plannable: bool = Field(
-        default=True,
-        description="The planner may choose it for an empty slot (false: it "
-        "only matches meals already there, like eating out)",
+    archetypes: list[ArchetypeDTO] = Field(
+        ..., min_length=1, description="The meal shapes this mealtime chooses from"
     )
 
 
 class ArchetypesDTO(BaseModel):
-    """The archetypes each mealtime chooses from, ``data/archetypes.yaml``."""
+    """Every mealtime's archetypes and target, ``data/archetypes.yaml``."""
 
     model_config = ConfigDict(extra="forbid")
 
-    breakfast: list[ArchetypeDTO] = Field(
-        default_factory=list, description="The archetypes breakfast chooses from"
-    )
-    lunch: list[ArchetypeDTO] = Field(
-        default_factory=list, description="The archetypes lunch chooses from"
-    )
-    dinner: list[ArchetypeDTO] = Field(
-        default_factory=list, description="The archetypes dinner chooses from"
-    )
-    snacks: list[ArchetypeDTO] = Field(
-        default_factory=list, description="The archetypes snacks chooses from"
-    )
+    breakfast: MealtimeDTO = Field(..., description="Breakfast")
+    lunch: MealtimeDTO = Field(..., description="Lunch")
+    dinner: MealtimeDTO = Field(..., description="Dinner")
+    snacks: MealtimeDTO = Field(..., description="Snacks")

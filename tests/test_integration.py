@@ -125,8 +125,8 @@ def test_air_fried_chicken_breast_totals(library: Library):
 
 
 def test_plan_a_week_from_the_library(library: Library):
-    """The standard archetypes can be filled from the real recipes, and each
-    slot comes out in its chosen archetype with no misfit."""
+    """The standard archetypes can be met from the real recipes: every slot
+    is filled and none needs the catch-all."""
     thursday = datetime.date(2026, 11, 5)
     slots = tuple(
         Slot(date=thursday + datetime.timedelta(days=d), mealtime=m, cycle=thursday)
@@ -140,8 +140,10 @@ def test_plan_a_week_from_the_library(library: Library):
         batches=(),
         sessions=(thursday,),
         archetypes=dict(library.archetypes),
+        targets=dict(library.meal_targets),
     )
     result = plan(list(library.recipes.values()), problem)
     filled = {(p.date, p.mealtime) for p in result.placements}
     assert filled == {(s.date, s.mealtime) for s in slots}
-    assert dict(result.points)["archetype fit"] < 3  # base costs at most
+    assert dict(result.points)["archetype fit"] == 0
+    assert all(name != "catch-all" for _, _, name in result.archetypes)

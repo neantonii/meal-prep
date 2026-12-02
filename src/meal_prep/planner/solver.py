@@ -11,6 +11,12 @@ own: a batch's meals never exceed its portions, and a portion is eaten on
 or after its session's date (candidates are only created that way). So
 pins can never make the model infeasible.
 
+Each slot is one archetype (exact: every dish fits a role, every role's
+count is met) or its mealtime's catch-all, which takes any dishes from the
+mealtime's pools and pays the quadratic distance to the mealtime's macro
+target plus a fixed cost larger than everything else the objective can
+hold, so it is only used where no archetype can be met.
+
 Each term reads the shared variables and returns weighted parts; the
 objective is their sum, and the plan reports the points per term.
 
@@ -21,6 +27,7 @@ secant cuts by ``_add_quadratic``; see ``meal_prep.planner.quadratic``.
 from __future__ import annotations
 
 import datetime
+import math
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -37,6 +44,7 @@ from meal_prep.planner.plan import (
     Archetype,
     Batch,
     Cook,
+    MealMacros,
     Placement,
     Plan,
     Problem,
@@ -65,6 +73,10 @@ class Context:
     model: cp_model.CpModel
     problem: Problem
     category: Mapping[str, RecipeCategory | None]
+    # recipe id -> (kcal, protein g, carbs g) per portion, rounded
+    macros: Mapping[str, tuple[int, int, int]]
+    # slot -> what its pins bring, rounded
+    pinned_macros: dict[tuple[datetime.date, Mealtime], tuple[int, int, int]]
     # (date, mealtime) -> key -> portions in the slot
     x: dict[tuple[datetime.date, Mealtime], dict[_Key, cp_model.IntVar]]
     pinned: dict[tuple[datetime.date, Mealtime], Counter[_Key]]
@@ -104,12 +116,17 @@ def plan(
     by_id = {recipe.id: recipe for recipe in recipes if recipe.servings.is_integer()}
     ctx = _build(by_id, problem)
     terms: list[Term] = [
-        ArchetypeFit(),
         SameDayRepeat(problem.weights.same_day_repeat),
         NextDayRepeat(problem.weights.next_day_repeat),
         Leftovers(problem.weights.leftover),
     ]
     parts = {term.name: term.build(ctx) for term in terms}
+    # A catch-all meal costs more than all the other terms can ever add up
+    # to, so no saving on leftovers or repeats can make it win over a meal
+    # an archetype can be met with.
+    ceiling = sum(w * _part_upper(v) for found in parts.values() for w, v in found)
+    fit = ArchetypeFit(catch_all_cost=float(math.floor(ceiling)) + 1.0)
+    parts = {fit.name: fit.build(ctx), **parts}
     ctx.model.minimize(
         LinearExpr.sum(
             [weight * value for found in parts.values() for weight, value in found]
@@ -150,7 +167,7 @@ def plan(
         if solver.boolean_value(var)
     )
     points = tuple(
-        (name, sum(w * solver.value(v) for w, v in found))
+        (name, round(sum(w * solver.float_value(v) for w, v in found), 6))
         for name, found in parts.items()
     )
     return Plan(
@@ -168,6 +185,14 @@ def _upper(var: cp_model.IntVar) -> int:
     return domain[-1]
 
 
+def _part_upper(value: LinearExpr | cp_model.IntVar) -> int:
+    """The upper bound of a part's value (every event term counts with
+    variables)."""
+    if not isinstance(value, cp_model.IntVar):
+        raise TypeError("an event term's part must be a variable")
+    return _upper(value)
+
+
 def _slot_order(key: tuple[datetime.date, Mealtime]) -> tuple[datetime.date, int]:
     return key[0], list(Mealtime).index(key[1])
 
@@ -179,10 +204,21 @@ def _build(recipes: Mapping[str, Recipe], problem: Problem) -> Context:
     category: dict[str, RecipeCategory | None] = {
         rid: r.category for rid, r in recipes.items()
     }
+    macros = {rid: _macros_of(r) for rid, r in recipes.items()}
     pinned: dict[tuple[datetime.date, Mealtime], Counter[_Key]] = defaultdict(Counter)
+    brought: dict[tuple[datetime.date, Mealtime], list[float]] = defaultdict(
+        lambda: [0.0, 0.0, 0.0]
+    )
     for pin in problem.pins:
-        pinned[(pin.date, pin.mealtime)][(pin.recipe_id, pin.session)] += 1
+        key = (pin.date, pin.mealtime)
+        pinned[key][(pin.recipe_id, pin.session)] += 1
         category.setdefault(pin.recipe_id, None)
+        got: tuple[float, float, float]
+        if pin.macros is not None:
+            got = (pin.macros.kcal, pin.macros.protein_g, pin.macros.carbs_g)
+        else:
+            got = macros.get(pin.recipe_id, (0, 0, 0))
+        brought[key] = [a + b for a, b in zip(brought[key], got, strict=True)]
 
     existing = {(b.session, b.recipe_id): b for b in problem.batches}
     sessions = set(problem.sessions)
@@ -203,7 +239,6 @@ def _build(recipes: Mapping[str, Recipe], problem: Problem) -> Context:
         roles = [
             role
             for archetype in problem.archetypes.get(slot.mealtime, ())
-            if archetype.plannable
             for role in archetype.roles
         ]
         for rid, recipe in recipes.items():
@@ -260,6 +295,10 @@ def _build(recipes: Mapping[str, Recipe], problem: Problem) -> Context:
         model=model,
         problem=problem,
         category=category,
+        macros=macros,
+        pinned_macros={
+            k: (round(v[0]), round(v[1]), round(v[2])) for k, v in brought.items()
+        },
         x=x,
         pinned=pinned,
         planned={(s.date, s.mealtime) for s in problem.slots},
@@ -268,6 +307,11 @@ def _build(recipes: Mapping[str, Recipe], problem: Problem) -> Context:
         existing=already,
         outside=outside,
     )
+
+
+def _macros_of(recipe: Recipe) -> tuple[int, int, int]:
+    m = recipe.per_serving_macros
+    return round(m.calories_kcal), round(m.protein_g), round(m.carbs_g)
 
 
 def _still_good(batch: Batch, day: datetime.date) -> bool:
@@ -282,14 +326,27 @@ def _still_good(batch: Batch, day: datetime.date) -> bool:
 # ---------------------------------------------------------------------------
 
 
+CATCH_ALL = "catch-all"
+
+
 @dataclass(frozen=True)
 class ArchetypeFit:
-    """Each planned slot chooses one archetype and pays for the misfit:
-    every role's shortfall and excess, and each pinned dish no role takes.
-    The plan only adds dishes the chosen archetype takes (pins are never
-    limited). An archetype the planner may not choose itself (eat out) is
-    offered only where a pinned dish fits it."""
+    """Each planned slot is one of its mealtime's archetypes or the
+    catch-all.
 
+    An archetype is exact: it can be chosen only when every dish in the
+    slot fits one of its roles and every role's count is met (pins
+    included; a pin that fits nowhere rules the archetype out). The
+    catch-all takes any dishes (the plan only adds dishes of the
+    mealtime's pools) and pays ``catch_all_cost`` plus, per quantity, the
+    squared distance to the mealtime's target as a share of it (100% off
+    on calories = 1 point).
+
+    Every link is a plain linear constraint with tight coefficients (no
+    enforcement literals), so the LP bound sees what a choice implies.
+    """
+
+    catch_all_cost: float
     name: str = "archetype fit"
 
     def build(self, ctx: Context) -> list[_Part]:
@@ -299,86 +356,100 @@ class ArchetypeFit:
             key = (slot.date, slot.mealtime)
             dishes = ctx.x[key]
             pinned = ctx.pinned[key]
-            offered = [
-                a
-                for a in ctx.problem.archetypes.get(slot.mealtime, ())
-                if a.plannable or _fits_a_pin(a, ctx, key)
-            ]
-            if not offered:
-                continue
-            chosen = {
-                a.name: model.new_bool_var(f"a_{slot.date}_{slot.mealtime}_{a.name}")
-                for a in offered
-            }
-            model.add_exactly_one(chosen.values())
-            ctx.archetype[key] = chosen
+            tag = f"{slot.date}_{slot.mealtime}"
+            offered = ctx.problem.archetypes.get(slot.mealtime, ())
+            chosen = {a.name: model.new_bool_var(f"a_{tag}_{a.name}") for a in offered}
+            catch_all = model.new_bool_var(f"a_{tag}_{CATCH_ALL}")
+            model.add_exactly_one([*chosen.values(), catch_all])
+            ctx.archetype[key] = {**chosen, CATCH_ALL: catch_all}
 
             def fits(rid: str, archetype: Archetype) -> bool:
-                return any(
-                    role.accepts(rid, ctx.category.get(rid)) for role in archetype.roles
-                )
+                category = ctx.category.get(rid)
+                return any(r.accepts(rid, category) for r in archetype.roles)
 
-            # What the plan adds must fit the chosen archetype.
+            for archetype in offered:
+                _check_pools(archetype, dishes, ctx)
+                if any(n and not fits(k[0], archetype) for k, n in pinned.items()):
+                    model.add(chosen[archetype.name] == 0)  # a pin it has no place for
+
+            # A dish is added only under an archetype that takes it, or the
+            # catch-all.
             for k, var in dishes.items():
-                takers = [chosen[a.name] for a in offered if fits(k[0], a)]
                 room = _upper(var) - pinned[k]
                 if room <= 0:
                     continue
-                if takers:
-                    model.add(var - pinned[k] <= room * LinearExpr.sum(takers))
-                else:
-                    model.add(var == pinned[k])
+                takers = [chosen[a.name] for a in offered if fits(k[0], a)]
+                model.add(
+                    var - pinned[k] <= room * LinearExpr.sum([*takers, catch_all])
+                )
 
+            # Each role's count holds under its archetype.
             for archetype in offered:
                 pick = chosen[archetype.name]
-                tag = f"{slot.date}_{slot.mealtime}_{archetype.name}"
-                _check_pools(archetype, dishes, ctx)
                 for role in archetype.roles:
-                    members = {
-                        k: var
+                    members = [
+                        var
                         for k, var in dishes.items()
                         if role.accepts(k[0], ctx.category.get(k[0]))
-                    }
-                    low, high = role.count
-                    already = sum(pinned[k] for k in members)
-                    added = [var - pinned[k] for k, var in members.items()]
-                    # The plan never overfills a role: what it adds under this
-                    # archetype fits in the room the pins leave. (A dish that
-                    # another archetype also takes may come in under that one.)
-                    shared = [
-                        (_upper(var) - pinned[k]) * chosen[b.name]
-                        for k, var in members.items()
-                        for b in offered
-                        if b is not archetype and fits(k[0], b)
                     ]
-                    if added:
-                        model.add(
-                            LinearExpr.sum(added)
-                            <= max(0, high - already) * pick + LinearExpr.sum(shared)
-                        )
-                    if low > already:
-                        short = model.new_int_var(0, low, f"short_{tag}_{role.name}")
-                        filled = LinearExpr.sum(added) if added else 0
-                        model.add(short >= (low - already) * pick - filled)
-                        parts.append((role.missing, short))
-                    if already > high:  # only pins can overfill a role
-                        parts.append((role.extra * (already - high), pick))
-                strays = sum(n for k, n in pinned.items() if not fits(k[0], archetype))
-                if strays:
-                    parts.append((archetype.unknown * strays, pick))
-                if archetype.base_cost:
-                    parts.append((archetype.base_cost, pick))
+                    low, high = role.count
+                    total = LinearExpr.sum(members)
+                    most = sum(_upper(v) for v in members)
+                    model.add(total >= low * pick)
+                    if most > high:
+                        model.add(total <= high + (most - high) * (1 - pick))
+
+            parts.append((self.catch_all_cost, catch_all))
+            target = ctx.problem.targets.get(slot.mealtime)
+            if target is not None:
+                parts.extend(_off_target(ctx, key, catch_all, target, tag))
         return parts
 
 
-def _fits_a_pin(
-    archetype: Archetype, ctx: Context, key: tuple[datetime.date, Mealtime]
-) -> bool:
-    return any(
-        role.accepts(rid, ctx.category.get(rid))
-        for (rid, _) in ctx.pinned[key]
-        for role in archetype.roles
-    )
+_QUANTITIES = ("kcal", "protein", "carbs")
+
+
+def _off_target(
+    ctx: Context,
+    key: tuple[datetime.date, Mealtime],
+    catch_all: cp_model.IntVar,
+    target: MealMacros,
+    tag: str,
+) -> list[_Part]:
+    """The catch-all's distance to ``target``: per quantity, the squared
+    shortfall or excess as a share of the target. Zero when the slot is an
+    archetype: the measured value is pulled to the target then."""
+    model = ctx.model
+    pinned = ctx.pinned[key]
+    base = ctx.pinned_macros.get(key, (0, 0, 0))
+    goals = (target.kcal, target.protein_g, target.carbs_g)
+    parts: list[_Part] = []
+    for i, (label, goal) in enumerate(zip(_QUANTITIES, goals, strict=True)):
+        added = [
+            (ctx.macros[k[0]][i], var - pinned[k], _upper(var) - pinned[k])
+            for k, var in ctx.x[key].items()
+            if k[0] in ctx.macros and k[1] is not None
+        ]
+        aim = round(goal)
+        meal = base[i] + LinearExpr.sum([m * a for m, a, _ in added])
+        most = base[i] + sum(m * room for m, _, room in added)
+        high = max(most, aim)
+        value = model.new_int_var(0, high, f"{label}_{tag}")
+        # value == meal under the catch-all, value == aim otherwise.
+        model.add(value - meal <= aim * (1 - catch_all))
+        model.add(value - meal >= (aim - most) * (1 - catch_all))
+        model.add(value - aim <= (high - aim) * catch_all)
+        model.add(value - aim >= -aim * catch_all)
+        quad = _add_quadratic(
+            model,
+            value,
+            0,
+            high,
+            ConvexQuadratic.deviation(aim, 1.0 / (goal * goal)),
+            name=f"off_{label}_{tag}",
+        )
+        parts.append((1.0, quad.objective))
+    return parts
 
 
 def _check_pools(
@@ -489,10 +560,13 @@ class Leftovers:
                 for (k_rid, k_session), v in keys.items()
                 if k_rid == rid and k_session == session
             ]
-            left = (
-                var * ctx.servings[(session, rid)]
-                - LinearExpr.sum(used)
-                - ctx.outside[(session, rid)]
+            serving = ctx.servings[(session, rid)]
+            left = ctx.model.new_int_var(
+                0, _upper(var) * serving, f"left_{session}_{rid}"
+            )
+            ctx.model.add(
+                left
+                == var * serving - LinearExpr.sum(used) - ctx.outside[(session, rid)]
             )
             parts.append((weight, left))
         return parts
