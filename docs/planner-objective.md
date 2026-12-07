@@ -64,13 +64,30 @@ variables, and **normalized to fixed anchors**:
   combine) is a design choice the fitter can't change. That is where the
   careful design goes.
 
-**Effort.** Cooking effort summed over batches. Starting estimates: protein
-/ cooked veg / salad 2, one-dish 3, carb 1, breakfast 2, snack 1. May turn
-non-linear (shared work across parallel batches in one session) through
-auxiliary variables, but collapses to one number. Unused portions need no
-term: every cooked batch counts full effort whether or not it is eaten
-(wasted portions are wasted effort). No separate leftover penalty; the
-rolling horizon handles leftovers.
+**Effort** (decided). Active minutes (prepping or cooking; waiting excluded)
+summed over new batches:
+
+  effort = Σ new batches `active_min` − salvage, normalized by 210 min
+
+- `active_min` is a new recipe front-matter field; until a recipe has one,
+  it counts 20 minutes.
+- Made-fresh items are single-portion batches, so the plain sum covers them.
+- Pinned meals, batches already cooked and takeout cost nothing (sunk).
+- Session internals (parallel batches sharing work, per-session overhead)
+  are ignored for now.
+- Anchor: 1 = 210 min, a week of 21 meals (3 a day, snacks ignored) from
+  2-meal batches of 20 minutes each (10.5 batches). Realistic batches of 3-6
+  portions should score about 0.3-0.6.
+- Every cooked batch counts full effort whether or not it is eaten:
+  unused portions are wasted effort. No separate leftover penalty.
+- **Horizon edge**: the plan looks further ahead than the week you cook, so
+  end-of-horizon effects fall outside the executed part.
+- **Salvage**, to smooth the far edge: portions still within their fridge or
+  freezer life at the horizon end are credited
+  `active_min × remaining / batch_portions`. Credit applies only to batches
+  cooked in the look-ahead part, never in the executed week: full credit
+  makes surplus cooking free, and a freezer batch cooked this week would
+  otherwise net to zero effort.
 
 **Variety.** The one metric not yet defined, and possibly two numbers (the
 value tree below). Candidates:
