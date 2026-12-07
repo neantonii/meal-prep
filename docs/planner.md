@@ -317,6 +317,10 @@ Notes per term:
 
 ## Open questions
 
+The objective is being redesigned: see `docs/planner-objective.md`. It
+replaces the Point system and the hand weights in Terms.
+
+
 1. Unassigned stock: may the planner put existing unassigned portions on
    days (as planned meals)? Proposed: yes; that is what the slot is for
    (`docs/freezer.md`).
