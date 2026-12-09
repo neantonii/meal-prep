@@ -46,28 +46,66 @@ dishes starved; leftovers penalised twice). The causes:
    rules or judgments you review. The planner stays CP-SAT: deterministic,
    fast, explainable.
 
-## Step 1: three metric formulas
+## Structure: three layers
 
-Each metric is a **cost** (lower is better), **convex** in the decision
+The standard multi-attribute value model (Keeney & Raiffa):
+
+  cost(plan) = Σ wᵢ · vᵢ(xᵢ)
+
+1. **Measures xᵢ**: plain domain quantities, linear-ish, no preferences
+   inside (active minutes, kcal off target, repeated dishes). They say what
+   happened.
+2. **Value functions vᵢ**: designed, convex, non-decreasing, anchored
+   v(0) = 0 and v(1) = 1. They say how bad that is, edges included.
+   Curvature lives here, not in the measures.
+3. **Weights wᵢ**: three, fitted from the corpus (two degrees of freedom;
+   only ratios decide the plan). They set the trade-off in the normal range.
+
+Curvature goes inside a measure only when concentration *within* it matters
+(one disaster day vs. several mild ones); everything about the size of the
+total belongs in vᵢ.
+
+**Separability.** Additive form assumes mutual preferential independence:
+a trade-off between two metrics doesn't depend on the third. This is a
+claim about how you *value* outcomes; the metrics still interact freely in
+the feasible set, which the solver handles. Checked informally and
+accepted. Joint extremes, where it is most likely to fail, are covered by
+rules (session cap, catch-all tier). If the corpus later shows misfits
+concentrated where several metrics are bad, the minimal repair is one cross
+term for that pair.
+
+**Extremes are designed, not fitted.** Weights are exchange rates measured
+where your judgments are (ordinary weeks). Far outside, the shapes of vᵢ
+decide which metric gives way: any quadratic eventually outgrows any linear
+term, whatever the weights. Your ranking under stress: **macros protected,
+effort important, variety gives first.**
+
+## Step 1: three measures
+
+Each measure is a **cost** (lower is better), **convex** in the decision
 variables, and **normalized to fixed anchors**:
 
-  V_norm = (V − V_ideal) / (V_bad − V_ideal)
+  x_norm = (x − x_ideal) / (x_bad − x_ideal)
 
 - 0 = ideal; 1 = a reference bad week, the kind you'd complain about but
   plausible. These are anchors, not bounds: a week twice as bad scores 2.
   Never min-max per solve, never clip or squash; those flatten exactly the
-  large deviations a quadratic is meant to punish.
-- Anchors keep coefficients comparable across metrics (so priors and
-  sparsity are fair) and stable across re-fits (the value-tree range
-  effect).
-- The internal shape of each formula (how meal misses combine, how repeats
-  combine) is a design choice the fitter can't change. That is where the
-  careful design goes.
+  large deviations the value functions are meant to punish.
+- Anchors make weights comparable across metrics and stable across re-fits
+  (the range effect).
+- Put anchors in the realistic range so typical plans spread over about
+  0-1.5; otherwise the solver's integer resolution can't separate them.
 
 **Effort** (decided). Active minutes (prepping or cooking; waiting excluded)
 summed over new batches:
 
   effort = Σ new batches `active_min` − salvage, normalized by 210 min
+
+- Value function: identity for now. Later, edge effects as extra convex
+  terms sharing effort's single weight: a global one (a heavy week hurts
+  more) and a per-session one (fatigue in a long session). Each is zero in
+  the normal range (a hinge above a threshold), so adding it doesn't shift
+  the fitted weight. Until then the per-session cap is a rule.
 
 - `active_min` is a new recipe front-matter field; until a recipe has one,
   it counts 20 minutes.
@@ -89,58 +127,46 @@ summed over new batches:
   makes surplus cooking free, and a freezer batch cooked this week would
   otherwise net to zero effort.
 
-**Variety.** The one metric not yet defined, and possibly two numbers (the
-value tree below). Candidates:
-- composition: how many dishes and how evenly portions spread. These
-  measures are collinear, so collapse them into one index. Simpson's
-  Σ pᵢ² is quadratic and separable, which our machinery already handles.
-  Hill numbers give the theory (effective number of dishes).
-- timing: how close repeats sit; largely independent of composition.
+**Variety.** Not yet defined. A linear measure (a count of repeats or of
+missing distinct dishes, possibly piecewise-linear) with a linear value
+function, so it gives way first under stress. Not Simpson's Σ pᵢ², which is
+quadratic and would rank variety above effort. Open:
+- what is counted: how many distinct dishes, how close repeats sit;
 - long-term variety (dishes never coming up): coverage, spread or mix.
-  Decide whether it is a rule (coverage) or part of this metric (spread,
-  mix) before the corpus, because it decides the metric's shape. Rejected
-  so far: long-term caps (cheap dishes crowd out expensive ones) and aging
-  discounts (mixes concerns, distorts the session calendar).
+  Decide whether it is a rule (coverage) or part of this measure (spread,
+  mix). Rejected so far: long-term caps (cheap dishes crowd out expensive
+  ones) and aging discounts (mixes concerns, distorts the session
+  calendar).
 Variety is "higher is better" by nature, so it enters as a shortfall from
 the ideal.
 
-**Macros.** Target-normalized squared deviation of kcal, protein and carbs,
-summed. Open: per meal (as the catch-all does now), per day (breakfast and
-dinner balance each other), or per week. Targets live here, inside the
-metric, never at the top level.
-
-**Value tree.** If a metric has independent sub-dimensions (variety:
-composition and timing), it gets its own small fitted model, asked narrow
-questions ("same effort and macros: which variety is better?"). Two small
-models cost less of your time than one big one: parameters add instead of
-multiplying through cross terms, questions vary fewer things, and adding a
-leaf refits only its parent. Valid when preferential independence holds
-(the internal trade-off doesn't depend on siblings); test by asking the
-same question at two effort levels.
+**Macros.** Absolute deviation of kcal, protein and carbs from target,
+target-normalized. Value function convex (quadratic) so macros are
+protected under stress. Open: the measure's scale, per meal (as the
+catch-all does now), per day (meals within a day compensate, days summed
+linearly) or per week; and whether one disaster day must cost more than
+several mild ones (then curvature per day, inside the measure). Targets
+live here, inside the measure, never in the weights.
 
 ## Step 2: the combined objective
 
-Top level, per metric: a·V + b·V² on the normalized value.
+cost = w_effort · v_effort + w_variety · v_variety + w_macros · v_macros
 
-- Fitted: 3 coefficients if linear, 6 with quadratic terms. Only ratios
-  decide the plan, so 2 or 5 degrees of freedom.
-- Shape constraints, linear in (a, b), so the fit stays convex:
-  a quadratic coefficient ≥ 0 and the function non-decreasing from 0
-  ("worse is never better"). Needed because a convex non-decreasing function
-  of a convex metric is convex, and our quadratic is enforced by tangent
-  cuts that are only correct for convex functions.
-- Sparsity prior leaning linear: a quadratic over an already-quadratic
-  metric is quartic in the deviations and harsh on extremes.
-- Solver composition: each metric is an auxiliary variable equal to its
-  formula, so the top-level quadratic is again a quadratic of a linear
-  expression (`_add_quadratic`). Degree never grows.
-- Family: start from this hand-crafted family. It may grow later only from
-  a fixed menu of term types the solver can represent (cross terms
-  included), activated by sparsity and accepted only when it predicts
+- v_effort and v_variety: identity for now; v_macros: quadratic. Anchored,
+  so each weight means "the cost of a reference-bad week on this metric".
+- Fitted: three weights, two degrees of freedom. Constrained ≥ 0.
+- Solver composition: each measure is an auxiliary variable equal to its
+  formula; a quadratic vᵢ of it is a quadratic of a linear expression
+  (`_add_quadratic`, tangent cuts, correct because every vᵢ is convex).
+  Degree never grows.
+- No value tree: variety is one measure, so the fit stays flat and the
+  questions are about whole plans.
+- Family: may grow later only from a fixed menu of term types the solver
+  can represent (edge hinges, a cross term), accepted only when it predicts
   held-out judgments better (fixed folds, deterministic). A family change is
   a versioned event: the corpus is re-scored and flipped judgments reported.
-  New *features* never emerge from the fit; they come by design, prompted by
-  judgments the fit keeps getting wrong.
+  New *measures* never emerge from the fit; they come by design, prompted
+  by judgments the fit keeps getting wrong.
 
 ## Step 3: the corpus
 
@@ -152,11 +178,14 @@ Top level, per metric: a·V + b·V² on the normalized value.
   (Bradley–Terry / logistic, or soft margin), never as hard cuts in the
   planning solver. Persistent misfits point to moods, mistakes or a missing
   feature.
+- **Pairs equal on every tier.** A pair that differs on a rule or a
+  computed tier (catch-all use) is already decided and teaches the fit
+  nothing; the generator only shows pairs that differ in the three metrics.
 - **Few questions, well chosen.** Random pairs are mostly dominated and
   teach nothing. Pairs come from the solver: two plausible coefficient
   settings that give different plans, always including the current
   optimum, so any spurious valley in the fit is shown to you. Order of
-  magnitude: 20-40 judgments for 4-5 criteria, fewer with a good prior;
+  magnitude: 5-10 judgments per weight, fewer with a good prior;
   spread over normal use, one or two when planning a week.
 - **Prior from "people in general"**, so your answers only correct where
   you differ.
@@ -194,7 +223,11 @@ Shape only; details after steps 1-3.
   *Practical Goal Programming* (2010); extended GP, Romero (2001).
 - Reference points: Wierzbicki. Satisficing: Simon.
 - Multi-attribute value theory and value trees: Keeney & Raiffa (1976);
-  von Winterfeldt & Edwards (1986).
+  von Winterfeldt & Edwards (1986). Preferential independence: Debreu
+  (1960), Gorman (1968); measurable value functions: Dyer & Sarin (1979).
+- Rolling-horizon lot sizing, end effects: Wagner–Whitin planning
+  horizons; Stadtler (2000), proportional set-up charging; Fisher, Ramdas &
+  Zheng (2001), ending inventory valuation.
 - Interactive trade-off estimation: Geoffrion, Dyer & Feinberg (1972);
   Zionts & Wallenius (1976). Preference disaggregation (UTA):
   Jacquet-Lagrèze & Siskos. Inverse optimization: Ahuja & Orlin.
