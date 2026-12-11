@@ -133,32 +133,29 @@ summed over new batches:
 
 **Variety.** Two time scales, like macros.
 
-*Short term (decided): recent exposure.* Boredom builds with every recent
-serving, not just the last one: a third day of the same dish is worse than
-the second, and a three-day streak is worse than two separate two-day
-repeats.
+*Short term (decided): recent exposure, per pair.* Boredom builds with
+every recent serving, not just the last one: a third day of the same dish
+is worse than the second, and a three-day streak is worse than two
+separate two-day repeats. Local, intra-week only.
 
-- **Rule:** no dish twice on the same day (snacks: exempt or out of
-  variety, open).
-- **Measure:** for each gap g = 1…6 days, R_g = the number of pairs of days
-  g apart on which you ate the same dish. Each serving counts against every
-  recent serving of that dish within 6 days. Equivalently, each serving's
-  cost is a recency-weighted count of recent exposure, the weights being
-  the fitted cost per gap.
+- **Rule:** no dish twice on the same day, across all mealtimes (snacks
+  included).
+- **Measure:** for each gap g = 1, 2, 3 days, R_g = the number of times you
+  eat a dish that you also ate exactly g days earlier (the earlier serving
+  may be planned or logged). Four days or more apart is free.
+  - Per meal ("staleness"): a meal costs c₁ if you had its dish yesterday,
+    plus c₂ if two days ago, plus c₃ if three days ago.
   - Streak 1-2-3: R₁ = 2, R₂ = 1. Two separate repeats (1-2, 5-6): R₁ = 2.
-    The streak costs more by exactly the gap-2 cost.
-  - Long streaks grow linearly, not quadratically: only pairs within 6 days
-    count.
+    The streak costs more by exactly c₂.
+- **Fit:** c₁ ≥ c₂ ≥ c₃ ≥ 0, decreasing with the gap.
 - **Encoding:** s(i,d) = dish i eaten on day d = the sum of its slot
   assignments that day (≤ 1 by the rule). One boolean per dish, day and gap:
   p ≥ s(i,d) + s(i,d−g) − 1, plus p ≤ s(i,d) and p ≤ s(i,d−g) so it is
-  exact whatever its cost. About dishes × days × 6 booleans (≈ 3,400 for 40
-  dishes over 14 days); indicators only for dishes in some pool. Diary
-  days and pins are constants; 6 days of history.
-- **Fit:** one cost per gap (non-negative, expected to fall with the gap).
-  Gaps whose fitted cost is near zero can be dropped.
+  exact whatever its cost. About dishes × days × 3 booleans; indicators
+  only for dishes in some pool. Diary days and pins are constants; 3 days
+  of history (macros need 6).
 - Considered and rejected: counting only the gap to the *previous* serving
-  ("when did I last have this?"). Natural, but blind to streaks.
+  (blind to streaks); "the nth time this week" (blind to timing).
 
 *Long term: dishes not coming up.* Open. Candidate: days since each dish
 was last eaten, a lookup-table cost per dish (any shape encodes exactly in
@@ -170,8 +167,7 @@ library (average over dishes), and not every dish deserves equal coverage
 (enjoyment, parked). Rejected so far: long-term caps (cheap dishes crowd
 out expensive ones) and aging discounts.
 
-Open: what "a dish" is (the whole meal, or each recipe in it); whether
-mealtime matters for a repeat.
+Open: what "a dish" is (the whole meal, or each recipe in it).
 
 **Macros** (decided). Its own sub-model, so trade-offs between macros stay
 inside nutrition and never meet effort or variety. The top level sees one
