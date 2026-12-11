@@ -177,7 +177,9 @@ macros number.
   re-fits everything downstream of it (λ, then the top level) against
   their stored judgments: a cascade, cheap at a few parameters. No anchors
   needed. Valid if within-day trade-offs don't depend on the weekly average
-  and vice versa.
+  and vice versa. Fitting stability across re-fits is a known concern;
+  acceptable with a fixed corpus and automatic fitters. If scales drift,
+  anchoring each part's output to a reference profile is the remedy.
 - **Targets** are config values per person, given to the scorer as they
   are; the measures are already relative (fraction off), so curves are
   scale-agnostic.
