@@ -100,10 +100,8 @@ or an absolute value of a linear expression), with an obvious **minimum**
 - **Two-sided measures are signed** (protein short vs. over). The fit can
   learn different slopes on each side, so the value function is V-shaped
   around the target: convex, not monotone over the signed scale.
-- **A reference "bad" level** per measure (a week you'd complain about,
-  still plausible) places the breakpoint grid, the tails and the
-  smoothness penalty's scale. It no longer limits what can be represented:
-  slopes absorb units.
+- **No anchors or normalization.** Measures stay in natural units; the
+  fitted slopes absorb them.
 
 **Effort** (decided). Active minutes (prepping or cooking; waiting excluded)
 summed over new batches:
@@ -119,7 +117,7 @@ summed over new batches:
 - Pinned meals, batches already cooked and takeout cost nothing (sunk).
 - Session internals (parallel batches sharing work, per-session overhead)
   are ignored for now.
-- Reference: 210 min, a week of 21 meals (3 a day, snacks ignored) from
+- For scale: 210 min is a week of 21 meals (3 a day, snacks ignored) from
   2-meal batches of 20 minutes each (10.5 batches). Realistic batches of 3-6
   portions should land around 70-130 min.
 - Every cooked batch counts full effort whether or not it is eaten:
@@ -175,10 +173,16 @@ macros number.
      out vs. a mild drift every day), each scored by both sub-models.
      Read back as a sentence ("a week averaging 15% protein short is as bad
      as N days at 40% short") for a sanity check.
-  Each sub-model's output is anchored (a reference bad day = 1, a
-  reference bad weekly average = 1), so re-fitting one never changes what
-  the others mean. Valid if within-day trade-offs don't depend on the
-  weekly average and vice versa.
+  Each fit pins its own arbitrary overall scale, so re-fitting a part
+  re-fits everything downstream of it (λ, then the top level) against
+  their stored judgments: a cascade, cheap at a few parameters. No anchors
+  needed. Valid if within-day trade-offs don't depend on the weekly average
+  and vice versa.
+- **Targets** are config values per person, given to the scorer as they
+  are; the measures are already relative (fraction off), so curves are
+  scale-agnostic.
+- **Missing data** (unlogged days, entries without macros) is handled by a
+  data-filling layer, outside this design.
 - **Scorer:** an AI role-playing a nutritionist judges the profiles and
   weeks; you spot-check and correct, your corrections counting more.
 - **Catch-all** keeps its per-meal target; it is a tier, separate from this
@@ -189,8 +193,8 @@ macros number.
 cost = Σ vᵢ(xᵢ), each vᵢ convex piecewise-linear with vᵢ(minimum) = 0.
 
 - **Breakpoints** are a statistical and computational choice, not a domain
-  one: they set the resolution at which a bend can be learned. A fixed grid
-  around the reference level, or the quantiles of judged plans. Convex
+  one: they set the resolution at which a bend can be learned. Placed at
+  the quantiles of judged plans. Convex
   regression (Hildreth 1954; Seijo & Sen 2011) could fit without preset
   breakpoints; a grid is simpler and close enough.
 - **Fit:** "A better than B" is linear in the slopes, so the fit is a small
