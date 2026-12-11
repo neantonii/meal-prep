@@ -147,12 +147,33 @@ separate two-day repeats. Local, intra-week only.
     plus c₂ if two days ago, plus c₃ if three days ago.
   - Streak 1-2-3: R₁ = 2, R₂ = 1. Two separate repeats (1-2, 5-6): R₁ = 2.
     The streak costs more by exactly c₂.
+- **Dish = recipe, compared by ingredients.** A meal's recipes are
+  compared with recipes eaten g days earlier by **ingredient overlap**, so
+  partial repeats cost partially and shared ingredients across recipes
+  count (chicken breast on a plate, then a soup with chicken).
+  - Each recipe is a vector of ingredient shares **by mass, excluding a
+    neutral list** (oils, salt and spices, broth, vinegar: flavour or
+    cooking function, not "what I ate"). Not by calories: oil would
+    dominate. Neutral items are a tag on catalog entries.
+  - S(i,j) ∈ [0, 1] = overlap of the two vectors; S(i,i) = 1, so a plain
+    recipe repeat is the special case.
+  - Each recipe's repeat is weighted by its share of the meal, so a full
+    repeat costs the same whatever the meal's shape (a whole plate = a
+    whole one-dish meal), and a protein-only repeat costs the protein's
+    share.
+  - Pairs with S below a threshold (about 0.2) are ignored, keeping the
+    model sparse.
+  - S and the shares are precomputed constants, so the measure stays
+    linear: R_g = Σ over pairs share · S(i,j) · [i on day d, j on day d−g].
+  - **Review after implementing:** you want to look at the computed
+    connections (which recipes count as similar, how strongly) and maybe
+    tweak the neutral list, the threshold or the weighting.
 - **Fit:** c₁ ≥ c₂ ≥ c₃ ≥ 0, decreasing with the gap.
 - **Encoding:** s(i,d) = dish i eaten on day d = the sum of its slot
   assignments that day (≤ 1 by the rule). One boolean per dish, day and gap:
   p ≥ s(i,d) + s(i,d−g) − 1, plus p ≤ s(i,d) and p ≤ s(i,d−g) so it is
-  exact whatever its cost. About dishes × days × 3 booleans; indicators
-  only for dishes in some pool. Diary days and pins are constants; 3 days
+  exact whatever its cost. One boolean per similar recipe pair (S above
+  the threshold), day and gap; only recipes in some pool. Diary days and pins are constants; 3 days
   of history (macros need 6).
 - Considered and rejected: counting only the gap to the *previous* serving
   (blind to streaks); "the nth time this week" (blind to timing).
@@ -166,8 +187,6 @@ overuse or distorts the session calendar. Concerns: it grows with the
 library (average over dishes), and not every dish deserves equal coverage
 (enjoyment, parked). Rejected so far: long-term caps (cheap dishes crowd
 out expensive ones) and aging discounts.
-
-Open: what "a dish" is (the whole meal, or each recipe in it).
 
 **Macros** (decided). Its own sub-model, so trade-offs between macros stay
 inside nutrition and never meet effort or variety. The top level sees one
