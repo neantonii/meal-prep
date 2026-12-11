@@ -144,12 +144,45 @@ repeats or of missing distinct dishes). Open:
 Variety is "higher is better" by nature, so it enters as a shortfall from
 the ideal.
 
-**Macros.** Signed deviation of kcal, protein (g) and carbs (g) from
-target, one measure each (or combined, still open). Open: the scale, per
-meal (as the catch-all does now), per day (meals within a day compensate,
-days summed) or per week; and whether one disaster day must cost more than
-several mild ones (then curvature per day, inside the measure). Targets
-live here, inside the measure.
+**Macros** (decided). Its own sub-model, so trade-offs between macros stay
+inside nutrition and never meet effort or variety. The top level sees one
+macros number.
+
+- **Measures:** kcal, protein, carbs, fiber. Each is a signed deviation
+  from target, relative to the target (fraction off). Fat stays out: given
+  kcal, protein and carbs it is the residual (kcal ≈ 4P + 4C − 2Fib + 9F,
+  carbs being total carbohydrate), and keeping all five would make the fit
+  unidentifiable.
+- **Two time scales:**
+  - *daily*: each day's total vs. the daily target (meals within a day
+    compensate). "Missing hard on a day is not good."
+  - *rolling*: the 7-day average ending on each day vs. the target.
+    "Missing hard on average is super bad." Windows reach 6 days back into
+    the diary, so planning history grows from 1 day to 6.
+- **Per day, then averaged:** each day's value goes through its curve, and
+  the costs are averaged over the horizon's days (not summed), so units stay
+  "per day" whatever the horizon length. With a convex curve, one very bad
+  day costs more than the same miss spread thin.
+- **Curves:** one convex V-shaped curve per macro and scale, the two sides
+  independent (protein short is not protein over). Stated so far, as a
+  prior: protein short steepest; kcal over moderate; carbs short mild.
+- **Fitted in three parts:**
+  1. the daily sub-model, from single-day profiles ("which day is worse?");
+  2. the rolling sub-model, from 7-day average profiles ("which week
+     average is worse?");
+  3. one number λ between them, macros = daily + λ · rolling, from
+     concrete weeks where the scales disagree (a few hard days that average
+     out vs. a mild drift every day), each scored by both sub-models.
+     Read back as a sentence ("a week averaging 15% protein short is as bad
+     as N days at 40% short") for a sanity check.
+  Each sub-model's output is anchored (a reference bad day = 1, a
+  reference bad weekly average = 1), so re-fitting one never changes what
+  the others mean. Valid if within-day trade-offs don't depend on the
+  weekly average and vice versa.
+- **Scorer:** an AI role-playing a nutritionist judges the profiles and
+  weeks; you spot-check and correct, your corrections counting more.
+- **Catch-all** keeps its per-meal target; it is a tier, separate from this
+  measure.
 
 ## Step 2: fitting the value functions
 
