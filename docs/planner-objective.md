@@ -32,12 +32,12 @@ dishes starved; leftovers penalised twice). The causes:
    always lose (the catch-all today) costs an upper bound of everything else
    plus one. Recomputed from the terms that exist, so additions can't break
    it.
-3. **A small soft core of three metrics:** effort, variety, macros. Each is
-   one number, from a formula we design, hiding its internals from the level
-   above.
-4. **The trade-off between them is fitted, not typed.** A corpus of your
-   judgments ("this plan is better than that one") is fitted by a
-   deterministic algorithm into the top-level coefficients. When a criterion
+3. **A small soft core of three measures:** effort, variety, macros, in
+   domain units, from formulas we design.
+4. **How much each matters, and how that changes as it gets worse, is
+   fitted, not typed.** A corpus of your judgments ("this plan is better
+   than that one") is fitted by a deterministic algorithm into one convex
+   value curve per measure. When a criterion
    is added, the fit is redone against every judgment ever made, so earlier
    preferences are preserved by construction; when one can't be, the fit
    names the judgment that conflicts.
@@ -50,62 +50,68 @@ dishes starved; leftovers penalised twice). The causes:
 
 The standard multi-attribute value model (Keeney & Raiffa):
 
-  cost(plan) = Σ wᵢ · vᵢ(xᵢ)
+  cost(plan) = Σ vᵢ(xᵢ)
 
-1. **Measures xᵢ**: plain domain quantities, linear-ish, no preferences
-   inside (active minutes, kcal off target, repeated dishes). They say what
-   happened.
-2. **Value functions vᵢ**: designed, convex, non-decreasing, anchored
-   v(0) = 0 and v(1) = 1. They say how bad that is, edges included.
-   Curvature lives here, not in the measures.
-3. **Weights wᵢ**: three, fitted from the corpus (two degrees of freedom;
-   only ratios decide the plan). They set the trade-off in the normal range.
+1. **Measures xᵢ**: plain domain quantities in linear units (active
+   minutes, grams of protein off target, repeated dishes). No preferences
+   inside. They say what happened. **This is the only part we design.**
+2. **Value functions vᵢ**: one per measure, convex, piecewise-linear,
+   **fitted** from the corpus, all at once from whole-plan judgments. They
+   carry both the weight (how large the slopes are) and the shape (where
+   they bend); there are no separate weights.
+3. **Judgments**: the corpus the fit learns from.
+
+**Why fitted shapes, not fixed ones.** A fixed shape that is wrong anywhere
+in the judged range forces the fit to compromise one weight: it scales the
+measure down to limit the damage at the bad end and undercounts it
+everywhere else (misspecification bias). Fitted piecewise-linear shapes
+bend only where your answers need them to. This is the UTA method
+(Jacquet-Lagrèze & Siskos, 1982).
+
+**A value curve has no meaning in isolation.** Minimizing one measure alone
+picks the same plan under any increasing transform; "twice as bad" is not a
+property of one measure. Curvature means how the exchange rate with the
+other measures changes as this one gets worse ("fixing the next 100 kcal is
+worth more cooking when you're 600 off than when you're 100 off"). That is
+why shapes are fitted jointly, not designed one by one.
 
 Curvature goes inside a measure only when concentration *within* it matters
 (one disaster day vs. several mild ones); everything about the size of the
 total belongs in vᵢ.
 
-**Separability.** Additive form assumes mutual preferential independence:
-a trade-off between two metrics doesn't depend on the third. This is a
-claim about how you *value* outcomes; the metrics still interact freely in
-the feasible set, which the solver handles. Checked informally and
-accepted. Joint extremes, where it is most likely to fail, are covered by
-rules (session cap, catch-all tier). If the corpus later shows misfits
-concentrated where several metrics are bad, the minimal repair is one cross
-term for that pair.
+**Separability.** The additive form assumes mutual preferential
+independence: a trade-off between two measures doesn't depend on the
+third. This is a claim about how you *value* outcomes; the measures still
+interact freely in the feasible set, which the solver handles. Checked
+informally and accepted. Joint extremes, where it is most likely to fail,
+are covered by rules (session cap, catch-all tier). If the corpus later
+shows misfits concentrated where several measures are bad, the minimal
+repair is one cross term for that pair.
 
-**Extremes are designed, not fitted.** Weights are exchange rates measured
-where your judgments are (ordinary weeks). Far outside, the shapes of vᵢ
-decide which metric gives way: any quadratic eventually outgrows any linear
-term, whatever the weights. Your ranking under stress: **macros protected,
-effort important, variety gives first.**
+**Ranking under stress:** macros protected, effort important, variety gives
+first. Recorded as the intent for the tails (Step 2).
 
 ## Step 1: three measures
 
-Each measure is a **cost** (lower is better), **convex** in the decision
-variables, and **normalized to fixed anchors**:
+Each measure is in domain units, convex in the decision variables (linear,
+or an absolute value of a linear expression), with an obvious **minimum**
+(the one domain input to its value function: zero minutes, on target).
 
-  x_norm = (x − x_ideal) / (x_bad − x_ideal)
-
-- 0 = ideal; 1 = a reference bad week, the kind you'd complain about but
-  plausible. These are anchors, not bounds: a week twice as bad scores 2.
-  Never min-max per solve, never clip or squash; those flatten exactly the
-  large deviations the value functions are meant to punish.
-- Anchors make weights comparable across metrics and stable across re-fits
-  (the range effect).
-- Put anchors in the realistic range so typical plans spread over about
-  0-1.5; otherwise the solver's integer resolution can't separate them.
+- **Two-sided measures are signed** (protein short vs. over). The fit can
+  learn different slopes on each side, so the value function is V-shaped
+  around the target: convex, not monotone over the signed scale.
+- **A reference "bad" level** per measure (a week you'd complain about,
+  still plausible) places the breakpoint grid, the tails and the
+  smoothness penalty's scale. It no longer limits what can be represented:
+  slopes absorb units.
 
 **Effort** (decided). Active minutes (prepping or cooking; waiting excluded)
 summed over new batches:
 
-  effort = Σ new batches `active_min` − salvage, normalized by 210 min
+  effort = Σ new batches `active_min` − salvage, in minutes
 
-- Value function: identity for now. Later, edge effects as extra convex
-  terms sharing effort's single weight: a global one (a heavy week hurts
-  more) and a per-session one (fatigue in a long session). Each is zero in
-  the normal range (a hinge above a threshold), so adding it doesn't shift
-  the fitted weight. Until then the per-session cap is a rule.
+- Minimum: 0 minutes. Until fatigue is modelled, the per-session cap on
+  active minutes is a rule; a per-session convex term is a later option.
 
 - `active_min` is a new recipe front-matter field; until a recipe has one,
   it counts 20 minutes.
@@ -113,9 +119,9 @@ summed over new batches:
 - Pinned meals, batches already cooked and takeout cost nothing (sunk).
 - Session internals (parallel batches sharing work, per-session overhead)
   are ignored for now.
-- Anchor: 1 = 210 min, a week of 21 meals (3 a day, snacks ignored) from
+- Reference: 210 min, a week of 21 meals (3 a day, snacks ignored) from
   2-meal batches of 20 minutes each (10.5 batches). Realistic batches of 3-6
-  portions should score about 0.3-0.6.
+  portions should land around 70-130 min.
 - Every cooked batch counts full effort whether or not it is eaten:
   unused portions are wasted effort. No separate leftover penalty.
 - **Horizon edge**: the plan looks further ahead than the week you cook, so
@@ -127,10 +133,8 @@ summed over new batches:
   makes surplus cooking free, and a freezer batch cooked this week would
   otherwise net to zero effort.
 
-**Variety.** Not yet defined. A linear measure (a count of repeats or of
-missing distinct dishes, possibly piecewise-linear) with a linear value
-function, so it gives way first under stress. Not Simpson's Σ pᵢ², which is
-quadratic and would rank variety above effort. Open:
+**Variety.** Not yet defined. A measure in linear units (a count of
+repeats or of missing distinct dishes). Open:
 - what is counted: how many distinct dishes, how close repeats sit;
 - long-term variety (dishes never coming up): coverage, spread or mix.
   Decide whether it is a rule (coverage) or part of this measure (spread,
@@ -140,52 +144,66 @@ quadratic and would rank variety above effort. Open:
 Variety is "higher is better" by nature, so it enters as a shortfall from
 the ideal.
 
-**Macros.** Absolute deviation of kcal, protein and carbs from target,
-target-normalized. Value function convex (quadratic) so macros are
-protected under stress. Open: the measure's scale, per meal (as the
-catch-all does now), per day (meals within a day compensate, days summed
-linearly) or per week; and whether one disaster day must cost more than
+**Macros.** Signed deviation of kcal, protein (g) and carbs (g) from
+target, one measure each (or combined, still open). Open: the scale, per
+meal (as the catch-all does now), per day (meals within a day compensate,
+days summed) or per week; and whether one disaster day must cost more than
 several mild ones (then curvature per day, inside the measure). Targets
-live here, inside the measure, never in the weights.
+live here, inside the measure.
 
-## Step 2: the combined objective
+## Step 2: fitting the value functions
 
-cost = w_effort · v_effort + w_variety · v_variety + w_macros · v_macros
+cost = Σ vᵢ(xᵢ), each vᵢ convex piecewise-linear with vᵢ(minimum) = 0.
 
-- v_effort and v_variety: identity for now; v_macros: quadratic. Anchored,
-  so each weight means "the cost of a reference-bad week on this metric".
-- Fitted: three weights, two degrees of freedom. Constrained ≥ 0.
-- Solver composition: each measure is an auxiliary variable equal to its
-  formula; a quadratic vᵢ of it is a quadratic of a linear expression
-  (`_add_quadratic`, tangent cuts, correct because every vᵢ is convex).
-  Degree never grows.
-- No value tree: variety is one measure, so the fit stays flat and the
-  questions are about whole plans.
-- Family: may grow later only from a fixed menu of term types the solver
-  can represent (edge hinges, a cross term), accepted only when it predicts
-  held-out judgments better (fixed folds, deterministic). A family change is
-  a versioned event: the corpus is re-scored and flipped judgments reported.
+- **Breakpoints** are a statistical and computational choice, not a domain
+  one: they set the resolution at which a bend can be learned. A fixed grid
+  around the reference level, or the quantiles of judged plans. Convex
+  regression (Hildreth 1954; Seijo & Sen 2011) could fit without preset
+  breakpoints; a grid is simpler and close enough.
+- **Fit:** "A better than B" is linear in the slopes, so the fit is a small
+  convex LP/QP, deterministic. Judgments enter softly (contradictions are
+  expected). Constraints:
+  - convex: each slope ≥ the previous one (plain convexity; piecewise
+    linear can't be strictly convex and needn't be);
+  - non-decreasing away from the minimum (worse is never better);
+  - vᵢ(minimum) = 0 and one overall scale fixed (e.g. a margin of 1), since
+    only differences between plans are observed.
+- **Smoothness penalty** on slope changes keeps each curve near-linear
+  until answers show a bend, so extra slopes cost questions only where
+  curvature really exists.
+- **Tails** (beyond the last breakpoint, where there are no judgments):
+  continue the last fitted slope. The ranking under stress then follows the
+  fitted tail slopes. If those don't protect macros, a designed tail for
+  macros (quadratic beyond the last breakpoint, matching its value and
+  slope) is the fallback; effort is held by the session cap.
+- **Solver:** a convex piecewise-linear function is a max of linear pieces,
+  plain linear constraints (a quadratic tail would use `_add_quadratic`).
+- **Diagnosing misfit:** residuals clustered in one region of one measure
+  ask for a breakpoint there, a local change that re-tunes nothing else.
   New *measures* never emerge from the fit; they come by design, prompted
-  by judgments the fit keeps getting wrong.
+  by judgments the fit keeps getting wrong. A change of breakpoints or
+  measures is a versioned event: the corpus is re-scored and flipped
+  judgments reported.
+- No value tree: the fit is flat and the questions are about whole plans.
 
 ## Step 3: the corpus
 
 - **Binary judgments in domain language**: plan A better than plan B, with
   an optional reason. The regression suite for preferences.
-- **Store plans, not metric values**, so a judgment survives any later
-  change to a metric formula and is re-featurized.
+- **Store plans, not measure values**, so a judgment survives any later
+  change to a measure's formula and is re-featurized.
 - **Contradictions are expected.** Judgments enter the fit softly
   (Bradley–Terry / logistic, or soft margin), never as hard cuts in the
   planning solver. Persistent misfits point to moods, mistakes or a missing
   feature.
 - **Pairs equal on every tier.** A pair that differs on a rule or a
   computed tier (catch-all use) is already decided and teaches the fit
-  nothing; the generator only shows pairs that differ in the three metrics.
+  nothing; the generator only shows pairs that differ in the three measures.
 - **Few questions, well chosen.** Random pairs are mostly dominated and
-  teach nothing. Pairs come from the solver: two plausible coefficient
-  settings that give different plans, always including the current
+  teach nothing. Pairs come from the solver: two plausible value-curve
+  fits that give different plans, always including the current
   optimum, so any spurious valley in the fit is shown to you. Order of
-  magnitude: 5-10 judgments per weight, fewer with a good prior;
+  magnitude: 5-10 judgments per fitted slope, fewer with a good prior;
   spread over normal use, one or two when planning a week.
 - **Prior from "people in general"**, so your answers only correct where
   you differ.
@@ -203,19 +221,19 @@ cost = w_effort · v_effort + w_variety · v_variety + w_macros · v_macros
 
 Shape only; details after steps 1-3.
 
-- Metric formulas defined once and used by both the solver (CP-SAT
+- Measure formulas defined once and used by both the solver (CP-SAT
   expressions) and the fitter (Python over stored plans), with a test that
   the two agree on sample plans within a margin well below the typical gap
   between judged pairs.
-- Corpus storage: plans plus judgments, versioned with the feature set.
-- Fitter: deterministic, convex, with shape constraints and sparsity
-  (numpy/scipy is enough at this scale; any new dependency needs your OK).
-- Question generator: solver runs at two coefficient settings, no-good cuts
+- Corpus storage: plans plus judgments, versioned with the measures and breakpoints.
+- Fitter: deterministic convex LP/QP over segment slopes, with convexity,
+  monotonicity and a smoothness penalty (numpy/scipy is enough at this scale; any new dependency needs your OK).
+- Question generator: solver runs under two plausible fits, no-good cuts
   for diverse Pareto plans.
 - Optional menu: a few Pareto points (reference points or ε-bounds) for you
   or the LLM to choose from; what-if explanations on request.
 - Existing pieces kept: archetypes, catch-all with computed cost, pins,
-  Explain (#217) reporting per-metric misses.
+  Explain (#217) reporting per-measure costs.
 
 ## Literature
 
@@ -228,6 +246,7 @@ Shape only; details after steps 1-3.
 - Rolling-horizon lot sizing, end effects: Wagner–Whitin planning
   horizons; Stadtler (2000), proportional set-up charging; Fisher, Ramdas &
   Zheng (2001), ending inventory valuation.
+- Convex regression: Hildreth (1954); Seijo & Sen (2011).
 - Interactive trade-off estimation: Geoffrion, Dyer & Feinberg (1972);
   Zionts & Wallenius (1976). Preference disaggregation (UTA):
   Jacquet-Lagrèze & Siskos. Inverse optimization: Ahuja & Orlin.
