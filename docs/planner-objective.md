@@ -133,50 +133,76 @@ summed over new batches:
 
 **Variety.** Two time scales, like macros.
 
-*Short term (decided): recent exposure, per pair.* Boredom builds with
-every recent serving, not just the last one: a third day of the same dish
-is worse than the second, and a three-day streak is worse than two
-separate two-day repeats. Local, intra-week only.
+*Short term (decided): recent exposure, per pair of similar recipes.*
+Boredom builds with every recent serving, not just the last one: a third
+day of the same dish is worse than the second, and a three-day streak is
+worse than two separate two-day repeats. Local, intra-week only.
 
-- **Rule:** no dish twice on the same day, across all mealtimes (snacks
-  included).
-- **Measure:** for each gap g = 1, 2, 3 days, R_g = the number of times you
-  eat a dish that you also ate exactly g days earlier (the earlier serving
-  may be planned or logged). Four days or more apart is free.
-  - Per meal ("staleness"): a meal costs c₁ if you had its dish yesterday,
-    plus c₂ if two days ago, plus c₃ if three days ago.
-  - Streak 1-2-3: R₁ = 2, R₂ = 1. Two separate repeats (1-2, 5-6): R₁ = 2.
-    The streak costs more by exactly c₂.
-- **Dish = recipe, compared by ingredients.** A meal's recipes are
-  compared with recipes eaten g days earlier by **ingredient overlap**, so
-  partial repeats cost partially and shared ingredients across recipes
-  count (chicken breast on a plate, then a soup with chicken).
-  - Each recipe is a vector of ingredient shares **by mass, excluding a
-    neutral list** (oils, salt and spices, broth, vinegar: flavour or
-    cooking function, not "what I ate"). Not by calories: oil would
-    dominate. Neutral items are a tag on catalog entries.
-  - S(i,j) ∈ [0, 1] = overlap of the two vectors; S(i,i) = 1, so a plain
-    recipe repeat is the special case.
-  - Each recipe's repeat is weighted by its share of the meal, so a full
-    repeat costs the same whatever the meal's shape (a whole plate = a
-    whole one-dish meal), and a protein-only repeat costs the protein's
-    share.
-  - Pairs with S below a threshold (about 0.2) are ignored, keeping the
-    model sparse.
-  - S and the shares are precomputed constants, so the measure stays
-    linear: R_g = Σ over pairs share · S(i,j) · [i on day d, j on day d−g].
-  - **Review after implementing:** you want to look at the computed
-    connections (which recipes count as similar, how strongly) and maybe
-    tweak the neutral list, the threshold or the weighting.
-- **Fit:** c₁ ≥ c₂ ≥ c₃ ≥ 0, decreasing with the gap.
-- **Encoding:** s(i,d) = dish i eaten on day d = the sum of its slot
-  assignments that day (≤ 1 by the rule). One boolean per dish, day and gap:
-  p ≥ s(i,d) + s(i,d−g) − 1, plus p ≤ s(i,d) and p ≤ s(i,d−g) so it is
-  exact whatever its cost. One boolean per similar recipe pair (S above
-  the threshold), day and gap; only recipes in some pool. Diary days and pins are constants; 3 days
-  of history (macros need 6).
+**Rule:** no recipe twice on the same day, across all mealtimes (snacks
+included).
+
+**Precomputed constants** (outside the solver):
+- **Ingredient vector** v_i per recipe: ingredient shares **by mass,
+  excluding a neutral list** (oils, salt and spices, broth, vinegar:
+  flavour or cooking function, not "what I ate"), summing to 1. Not by
+  calories: oil would dominate. Neutral items are a tag on catalog entries.
+- **Similarity** S(i,j) = Σ_k min(v_ik, v_jk), the fraction of ingredients
+  two recipes share; S(i,i) = 1, so a plain repeat is the special case.
+  Chicken breast on a plate and a soup with chicken overlap partially.
+- **Threshold:** S(i,j) = 0 below τ ≈ 0.2, keeping the model sparse.
+- **Day share** w_i = recipe i's portion mass / a nominal daily food mass
+  (nominal, not the plan's actual total, which would make it non-linear).
+- **Pair weight** a(i,j) = min(w_i, w_j) · S(i,j). A full day repeated
+  identically sums to exactly 1, whatever the meals' shapes.
+
+**Measures,** with s(i,d) = 1 if recipe i is eaten on day d (diary days and
+pins are constants):
+
+  R_g = Σ over planned days d, recipes i, j of a(i,j) · s(i,d) · s(j,d−g),
+  for g = 1, 2, 3 (the earlier day may be logged)
+
+  R₀ = Σ over planned days d, pairs i < j of a(i,j) · s(i,d) · s(j,d)
+  (different recipes on the same day, any mealtimes)
+
+Four days or more apart is free.
+
+- **Meaning:** R_g = how much of each day's food, in day-shares, is like
+  food you ate g days earlier, summed over planned days. A full day
+  repeated next day adds 1 to R₁; repeating only a lunch protein that is
+  30% of the day adds 0.3, a similar but different recipe 0.3 × S.
+- **Streaks** build up as exposure: a full repeat on days 1-2-3 gives
+  R₁ = 2, R₂ = 1; two separate repeats (1-2, 5-6) give R₁ = 2. Per meal
+  ("staleness"): a meal costs c₁ per similar thing eaten yesterday, c₂ two
+  days ago, c₃ three days ago.
+- **Exposure, not overlap:** if yesterday had two chicken recipes, today's
+  chicken plate pairs with both, so the cost can exceed the grams actually
+  shared. Intended: having had chicken twice yesterday makes today's
+  staler.
+- **Cost:** c₀·R₀ + c₁·R₁ + c₂·R₂ + c₃·R₃; fitted, c₁ ≥ c₂ ≥ c₃ ≥ 0,
+  c₀ ≥ 0 (the fit decides where it sits).
+- **Encoding:** s(i,d) = the sum of the recipe's slot assignments that day
+  (≤ 1 by the rule). Each product s·s is an exact AND boolean
+  (p ≥ s₁ + s₂ − 1, p ≤ s₁, p ≤ s₂). One per similar recipe pair (S ≥ τ),
+  day and gap, only for recipes in some pool: about 240 pairs × 14 days ×
+  4 gaps ≈ 13k for 40 recipes. Watch the count of pairs above τ: if it
+  approaches recipes², the clustering assumption failed and an ingredient
+  formulation (gram variables, min overlap in the solver) is worth
+  revisiting. 3 days of history (macros need 6).
+- **Review after implementing:** you want to look at the similarity table
+  (which recipes count as similar, how strongly) and maybe tweak the
+  neutral list, τ or the weighting.
+- **Later: cooking method.** A method tag per recipe (roasted, boiled,
+  braised, pan-fried, steamed, raw; LLM-drafted from the steps, cookware a
+  strong hint), folded into S: S = S_ingredients × (1 − α · [methods
+  differ]), α a design constant set by looking at the table. Refinements if
+  needed: a method-distance table (roasted closer to pan-fried than to
+  boiled); other dimensions (flavour profile, texture) as further tags and
+  discounts in S. Only S changes; solver, fit and corpus don't.
 - Considered and rejected: counting only the gap to the *previous* serving
-  (blind to streaks); "the nth time this week" (blind to timing).
+  (blind to streaks); "the nth time this week" (blind to timing); daily
+  ingredient sums with min overlap in the solver (exact grams, but
+  ingredient math in the solver, nothing to review, gap 0 needs its own
+  formula).
 
 *Long term: dishes not coming up.* Open. Candidate: days since each dish
 was last eaten, a lookup-table cost per dish (any shape encodes exactly in
