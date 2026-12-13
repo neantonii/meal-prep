@@ -91,6 +91,75 @@ repair is one cross term for that pair.
 **Ranking under stress:** macros protected, effort important, variety gives
 first. Recorded as the intent for the tails (Step 2).
 
+## Design checks (apply to every decision)
+
+Concerns that came up along the way and hold for every measure, rule and
+fit. Every new decision is checked against this list.
+
+**Method**
+- **Domain meaning first.** Start from a plain statement of what matters
+  ("I haven't had X in ages"), then attack it with the known complications.
+  Never start from what the solver happens to encode well.
+- **No magic numbers.** Every constant either has a domain meaning you can
+  state (210 minutes of cooking, a 7-day window), is computed (the
+  catch-all's cost), or is fitted from judgments. Anything else is a
+  smell. Keep a list of the design constants (neutral list, τ, α, window
+  lengths) and review them.
+- **Additions never re-tune what exists.** A new measure or rule may change
+  the plan, never the meaning of earlier numbers. Earlier judgments stay
+  valid; when one can't be honoured, the fit names it.
+- **Keep concerns apart.** Never pay for one concern in another's currency
+  (aging discounted effort to buy variety, and distorted the session
+  calendar). Split into sub-models where trade-offs are internal (macros).
+- **Rules for what is strict.** A hard rule needs no weight and never
+  upsets a balance.
+
+**Optimizer behaviour**
+- **Goodhart: the optimizer exploits every gap.** For each measure ask:
+  what is the cheapest absurd plan that scores well on it?
+- **Starvation and overuse.** Does a cheap option crowd out everything
+  else? Does something get scheduled more because it looks cheap?
+- **Concentration.** Convex curves spread badness; concave ones invite one
+  disaster day or one dish all week. Convex by default; concave only on
+  purpose.
+- **Rolling horizon.** Only the first week is cooked. A measure scored at
+  the horizon's end can be satisfied in look-ahead days that are never
+  executed (procrastination). Charge per day; look further ahead than you
+  act; edge terms only where they can't be gamed.
+- **Extremes are designed, not fitted.** Fits are valid where judgments
+  are; beyond, the shapes and rules decide. Joint extremes go to rules.
+- **Library growth.** A measure must not grow just because recipes are
+  added (neglect of every recipe nags more as the library grows).
+
+**Fitting**
+- **Identifiability.** Collinear measures (kcal and its macros, several
+  variety counts) can't be told apart by a fit; drop or combine them.
+- **Separability.** The additive form assumes a trade-off between two
+  measures doesn't depend on a third. Check new measures against it.
+- **Stability and scale.** Each fit has an arbitrary overall scale;
+  re-fitting a part re-fits everything downstream (cascade). If scales
+  drift, anchor outputs to reference profiles.
+- **Corpus durability.** Store plans, not measure values, so judgments
+  survive formula changes. Contradictions are expected; judgments enter
+  softly.
+- **Questions must be informative.** Pairs equal on every rule and tier;
+  pairs where the measures being separated disagree.
+
+**Numerics and engineering**
+- **Numeric resolution.** CP-SAT is integer: scaled values must separate
+  plans that judgments separate; approximation error stays below the
+  typical gap between judged pairs. Keep magnitudes in a sensible range.
+- **One source of truth.** Each formula defined once, used by solver and
+  fitter, with a test that they agree.
+- **Determinism and explainability.** Same input, same plan; every cost
+  traceable to a measure (Explain, #217).
+- **Exact semantics.** State whether a measure counts exposure or overlap,
+  pairs or events; make indicators exact so reports don't lie.
+- **Size: estimate, then measure.** Revisit an encoding only when measured
+  performance says so.
+- **History and pins** are constants, never decisions; sunk effort is free.
+- **Missing data** goes to a filling layer, not into measure definitions.
+
 ## Step 1: three measures
 
 Each measure is in domain units, convex in the decision variables (linear,
@@ -183,11 +252,18 @@ Four days or more apart is free.
 - **Encoding:** s(i,d) = the sum of the recipe's slot assignments that day
   (≤ 1 by the rule). Each product s·s is an exact AND boolean
   (p ≥ s₁ + s₂ − 1, p ≤ s₁, p ≤ s₂). One per similar recipe pair (S ≥ τ),
-  day and gap, only for recipes in some pool: about 240 pairs × 14 days ×
-  4 gaps ≈ 13k for 40 recipes. Watch the count of pairs above τ: if it
-  approaches recipes², the clustering assumption failed and an ingredient
-  formulation (gram variables, min overlap in the solver) is worth
-  revisiting. 3 days of history (macros need 6).
+  day and gap, only for recipes in some pool. For 40 recipes with about 5
+  similar partners each: gaps 1-3 count ordered pairs (440 × 14 days × 3 ≈
+  18.5k), gap 0 unordered pairs of different recipes (200 × 14 ≈ 2.8k):
+  about 21k booleans. Fewer in practice: products with a diary day or a pin
+  are linear (no boolean), and pairs that can never share those days
+  (mealtime pools, archetypes) need none. Relaxation: p ≥ s₁ + s₂ − 1 is
+  the tightest linear relaxation of an AND (McCormick). Revisit only if
+  performance is a concern: a pair-free encoding exists (per recipe, day
+  and gap, t ≥ E − M·(1 − s) with E = Σ_j a(i,j)·s(j,d−g) linear; ≈ 2.2k
+  variables, weaker relaxation), as does an ingredient formulation (gram
+  variables, min overlap in the solver) if pairs above τ approach
+  recipes². 3 days of history (macros need 6).
 - **Review after implementing:** you want to look at the similarity table
   (which recipes count as similar, how strongly) and maybe tweak the
   neutral list, τ or the weighting.
