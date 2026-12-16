@@ -985,3 +985,33 @@
     - from: count
       to: g
       factor: 62
+
+- id: frozen-brussels-sprouts
+  name: Frozen Brussels Sprouts
+  step_name: Brussels sprouts
+  aisle: produce
+  storage: frozen
+  shelf_life_days: 365
+
+  reference:
+    brand: Compliments
+    product: Compliments Frozen Brussels Sprouts 750 g
+    price: 5.29
+
+  macros:
+    unit: g
+    amount: 85
+    calories_kcal: 35.0
+    protein_g: 3.0
+    fat_g: 0.0
+    carbs_g: 7.0
+    fiber_g: 3.0
+    saturated_fat_g: 0.0
+    sugars_g: 2.0
+    sodium_mg: 15.0
+    potassium_mg: 250.0
+
+  conversions:
+    - from: package
+      to: g
+      factor: 750
