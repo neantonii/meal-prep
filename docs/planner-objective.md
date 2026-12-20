@@ -159,6 +159,43 @@ fit. Every new decision is checked against this list.
   performance says so.
 - **History and pins** are constants, never decisions; sunk effort is free.
 - **Missing data** goes to a filling layer, not into measure definitions.
+- **Every measure is bounded.** Computed tiers (the catch-all) cost an
+  upper bound of all soft terms plus one, so each measure needs a
+  computable upper bound over its range (finite plans, capped neglect).
+
+## Archetypes (decided)
+
+A parallel system of rules, not part of the objective. Its only job: force
+every meal into a recognised shape, with the simplest escape hatch for
+clashes with manual planning.
+
+- **Shapes are rules.** Per mealtime, archetypes with roles, pools and
+  counts ("a plate has one protein"). They define the feasible set; the
+  objective only ranks plans inside it. Role counts are structural domain
+  statements, not tuning constants.
+- **Catch-all: the escape hatch.** A slot that no archetype can take (a pin
+  that fits nowhere, two proteins, party leftovers) uses the catch-all,
+  which takes any dishes from the mealtime's pools. It is a computed tier:
+  it costs an upper bound of all soft terms plus one, so it loses to any
+  real archetype whatever the soft terms say.
+- **No extra machinery.** The catch-all has no macro model of its own: the
+  per-mealtime targets and its 1/goal² quadratic go. A catch-all meal is
+  scored by the daily and rolling macro measures like any other meal. No
+  manual constants remain beyond the shapes themselves.
+- **Implementation rework** (the idea stays; the code was tangled):
+  - split the archetype constraints (choice per slot, exactly one shape,
+    role counts, pins ruling shapes out, linear links) from the tier
+    pricing;
+  - a generic tier step runs after all soft measures exist and prices the
+    catch-all from their fitted curves' upper bounds; `plan()` no longer
+    orders terms around it;
+  - keep the plain linear links with no enforcement literals (a week from
+    10 s to 0.8 s) and pool validation at load time.
+- **Test before trusting:** without a meal-level pull, a catch-all meal
+  might be odd alone but balance the day (a tiny dinner after a huge
+  lunch). Check the two-protein and party-chicken cases once the macro
+  measures exist.
+- **Scope P** for neglect is taken from the pools after the redesign.
 
 ## Step 1: three measures
 
@@ -413,8 +450,8 @@ macros number.
   data-filling layer, outside this design.
 - **Scorer:** an AI role-playing a nutritionist judges the profiles and
   weeks; you spot-check and correct, your corrections counting more.
-- **Catch-all** keeps its per-meal target; it is a tier, separate from this
-  measure.
+- **Catch-all:** no macro model of its own (see Archetypes); a catch-all
+  meal is judged by this measure like any other.
 
 ## Step 2: fitting the value functions
 
@@ -497,7 +534,7 @@ Shape only; details after steps 1-3.
   for diverse Pareto plans.
 - Optional menu: a few Pareto points (reference points or ε-bounds) for you
   or the LLM to choose from; what-if explanations on request.
-- Existing pieces kept: archetypes, catch-all with computed cost, pins,
+- Existing pieces kept: archetypes (reworked, see Archetypes), pins,
   Explain (#217) reporting per-measure costs.
 
 ## Literature
