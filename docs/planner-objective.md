@@ -341,11 +341,32 @@ Checks:
   family change. Start from a default (0.6); the corpus moves it only when
   it clearly predicts better, which needs judgments involving similar
   stand-ins.
-- **Open:** the starting N of a new recipe (after the formula is settled);
-  seasonal dishes; the scope P.
+- **Starting value:** having something like X once resets N to 0. A
+  recipe with nothing like it eaten in the last N_max days (a new recipe,
+  or a long-forgotten one) starts at N_max: maximum priority, exactly what
+  it would have reached had it not been chosen for N_max days. A new recipe
+  similar (S ≥ σ) to something eaten recently starts lower, since the
+  diary already counts that as having it.
+- **Seasonal dishes:** deferred to v2 (none yet).
+- **Open:** the scope P (with the archetype redesign).
 
-Open: whether exposure and neglect become a variety sub-model with a λ
-between them, like macros.
+**Variety sub-model** (decided), like macros: the top level sees one
+variety number.
+
+  variety = exposure + λ_v · neglect
+
+1. Exposure costs (c₀ … c₃, or longer gaps) fitted from repetition
+   patterns alone ("which week repeats worse?").
+2. The neglect curve v fitted from neglect patterns alone ("which set of
+   neglected dishes is worse?").
+3. λ_v from weeks where the two disagree, with effort and macros held
+   equal: an even rotation of cheap dishes vs. one that brings back a
+   neglected dish at some extra repetition. These are exactly the pairs
+   identifiability needs.
+
+Fitted separately from the top-level trade-off, as the macros node is.
+Valid if the exposure-vs-neglect trade-off doesn't depend on effort or
+macros. Re-fitting a part cascades downstream.
 
 **Macros** (decided). Its own sub-model, so trade-offs between macros stay
 inside nutrition and never meet effort or variety. The top level sees one
