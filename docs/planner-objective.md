@@ -200,9 +200,20 @@ summed over new batches:
   makes surplus cooking free, and a freezer batch cooked this week would
   otherwise net to zero effort.
 
-**Variety.** Two time scales, like macros.
+**Variety.** Two different measurements, not one at two scales:
 
-*Short term (decided): recent exposure, per pair of similar recipes.*
+- **Exposure** ("had too much of it lately"): local time. Concentration of
+  what you eat; covers repeats, streaks and overuse.
+- **Neglect** ("haven't had anything like it in ages"): longer term.
+  Coverage; the only measure that brings an expensive dish back when
+  enough cheap variety exists.
+
+They are linked but not interchangeable: a large pool allows neglect
+without overuse (an even rotation of cheap dishes while expensive ones
+never appear), and overuse without neglect (everything once a month, chili
+every 4 days).
+
+*Exposure (decided): recent exposure, per pair of similar recipes.*
 Boredom builds with every recent serving, not just the last one: a third
 day of the same dish is worse than the second, and a three-day streak is
 worse than two separate two-day repeats. Local, intra-week only.
@@ -233,7 +244,11 @@ pins are constants):
   R₀ = Σ over planned days d, pairs i < j of a(i,j) · s(i,d) · s(j,d)
   (different recipes on the same day, any mealtimes)
 
-Four days or more apart is free.
+Four days or more apart is free. The 3-day cutoff is tunable: extending
+the gaps (up to about 28, with smaller fitted costs) turns the same measure
+into an overuse measure, since same-dish pairs in a window are about
+Σ f(f−1)/2 over dish frequencies f, a concentration index (Simpson). The
+fit decides how far exposure still matters.
 
 - **Meaning:** R_g = how much of each day's food, in day-shares, is like
   food you ate g days earlier, summed over planned days. A full day
@@ -280,15 +295,57 @@ Four days or more apart is free.
   ingredient math in the solver, nothing to review, gap 0 needs its own
   formula).
 
-*Long term: dishes not coming up.* Open. Candidate: days since each dish
-was last eaten, a lookup-table cost per dish (any shape encodes exactly in
-CP-SAT; the fitted curve rises with neglect and must not reward
-concentrating it). Differs from the rejected aging: no cost is discounted,
-and eating a neglected dish once resets it, so nothing pulls toward
-overuse or distorts the session calendar. Concerns: it grows with the
-library (average over dishes), and not every dish deserves equal coverage
-(enjoyment, parked). Rejected so far: long-term caps (cheap dishes crowd
-out expensive ones) and aging discounts.
+*Neglect (decided).* "I haven't had anything like X in ages."
+
+For each recipe i in a scope P (which recipes count is decided with the
+archetype redesign, not here) and each planned day d:
+
+- **Had something like X:** e(i,d) = 1 if some recipe j with S(i,j) ≥ σ is
+  eaten on day d. S is the exposure similarity; σ ("close enough to count
+  as having it") is stricter than τ. σ = 1 means only the recipe itself.
+- **Neglect:** N(i,d) = 0 if e(i,d), otherwise min(N(i,d−1) + 1, N_max),
+  N_max = 60 days (arbitrary). The first planned day starts from the diary
+  (a constant).
+- **Cost,** charged every planned day and averaged over the scope:
+
+  neglect = (1/|P|) · Σ over planned days d, Σ over i ∈ P of v(N(i,d))
+
+  v fitted: rising, convex, probably zero for the first couple of weeks.
+  Meaning: the average daily cost of how long, across your recipes, it's
+  been since you had something like each one.
+
+Checks:
+- **Procrastination:** charged every day, so pushing a neglected dish into
+  look-ahead days keeps costing until it is eaten.
+- **Concentration:** convex v makes one dish neglected 40 days cost more
+  than two neglected 20 each; the most neglected comes first.
+- **Library growth:** averaged over |P|.
+- **Concerns apart:** discounts no effort, changes no session cost; none of
+  aging's problems. Rejected earlier: long-term caps (cheap dishes crowd out
+  expensive ones) and aging discounts.
+- **Stand-ins (Goodhart):** one generic dish similar to many resets them
+  all if σ is low. σ must be strict; the similarity-table review covers it.
+- **Token portions:** one serving resets neglect. Accepted: you did have
+  it, and batch effort makes token batches expensive.
+- **Identifiability:** neglect and long-range exposure tend to move in
+  opposite directions; the corpus needs pairs where they disagree (an even
+  cheap rotation vs. one that brings back a neglected dish at some extra
+  repetition).
+- **Numerics and size:** N is a small bounded integer, v a lookup table
+  (`AddElement`), exact without convexity. One OR-boolean and one integer
+  per scope recipe and day. Up to N_max days of diary, all constants.
+- **σ is selected, not hand-set:** it sits inside the measure, so it can't
+  be fitted like a slope (the fit isn't linear in σ). Instead, fit the
+  model for each σ on a small grid (0.4 … 1.0) and keep the one that best
+  predicts held-out judgments (fixed folds, deterministic), as for any
+  family change. Start from a default (0.6); the corpus moves it only when
+  it clearly predicts better, which needs judgments involving similar
+  stand-ins.
+- **Open:** the starting N of a new recipe (after the formula is settled);
+  seasonal dishes; the scope P.
+
+Open: whether exposure and neglect become a variety sub-model with a λ
+between them, like macros.
 
 **Macros** (decided). Its own sub-model, so trade-offs between macros stay
 inside nutrition and never meet effort or variety. The top level sees one
