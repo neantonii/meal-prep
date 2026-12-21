@@ -453,6 +453,71 @@ macros number.
 - **Catch-all:** no macro model of its own (see Archetypes); a catch-all
   meal is judged by this measure like any other.
 
+## Initial values (prior, before any corpus)
+
+Arbitrary but reasoned starting values, so the planner can run and be
+tested before judgments exist. The corpus replaces them. Everything is
+priced in one currency, **minutes of active cooking**, so each number reads
+as "how many minutes of cooking would I spend to avoid this?". Meal prep
+repeats on purpose (a batch of 4 lunches is eaten over 4 days), so repeat
+prices stay modest next to a batch's effort.
+
+**Effort:** 1 per active minute; 20 minutes per batch for a recipe without
+`active_min`. Session cap 150 active minutes (rule).
+
+**Daily targets** (placeholder until set per person): the sum of today's
+per-mealtime averages, kcal 2168, protein 158 g, carbs 228 g; fiber 30 g.
+
+**Daily macros,** minutes per day per % off target:
+
+| | Free up to | Then | Beyond |
+|---|---|---|---|
+| Protein short | 5% | 2 per % to 20% | 5 per % |
+| Protein over | 20% | 0.5 per % | |
+| Kcal over | 5% | 1.5 per % to 15% | 3 per % |
+| Kcal under | 10% | 1 per % | |
+| Carbs short | 15% | 0.5 per % | |
+| Carbs over | 20% | 0.3 per % | |
+| Fiber short | 20% | 0.5 per % | |
+| Fiber over | free | | |
+
+A day 20% short on protein costs 30 minutes; 25% over on kcal, 45.
+
+**Rolling macros** (7-day average): the same slopes, free zones halved,
+λ = 3.
+
+**Exposure** (per pair, in day shares): c₀ = 15, c₁ = 20, c₂ = 10, c₃ = 4.
+A whole day repeated next day costs 20; a lunch protein (30% of the day)
+repeated next day, 6; a 4-day run of one lunch protein, about 13 in all,
+well under a second batch's effort.
+
+**Neglect** (per recipe per day): free to 14 days, +0.2 per day from 15 to
+30 (3.2 per day at 30), +0.5 per day beyond (about 18 per day at the cap).
+λ_v is set so a recipe's cost is as stated: λ_v = |P| at today's scope size
+(averaging over the scope only guards future growth). A dish neglected for
+a month builds up about 45 minutes over a 14-day horizon, enough for one
+extra 20-30 minute batch.
+
+**Similarity:** τ = 0.2, σ = 0.6, N_max = 60. Neutral ingredients: the
+spices aisle, oils, broth, vinegars, soy sauce. Nominal daily food mass for
+day shares: computed from the library (see the prototype).
+
+**Behaviour tests** (survive re-fits; exact plans don't):
+1. Empty horizon: several distinct dishes, no dish all week, daily macros
+   mostly in their free zones.
+2. Starvation: a dish neglected 40 days appears; the same dish eaten
+   yesterday doesn't.
+3. Streaks: no recipe 3 days running unless archetypes leave no choice.
+4. Party pin: chicken that fits no archetype takes the catch-all, and that
+   day's macros still land near target.
+5. Compensation: three protein-short history days lead to more protein in
+   the first planned days.
+6. Session cap: no session over 150 active minutes.
+7. Raising c₁ never lowers the number of distinct batches.
+8. Raising effort's price never raises total active minutes.
+9. Raising the protein-short slope never raises total protein shortfall.
+10. Adding a recipe nobody plans doesn't make neglect jump (averaging).
+
 ## Step 2: fitting the value functions
 
 cost = Σ vᵢ(xᵢ), each vᵢ convex piecewise-linear with vᵢ(minimum) = 0.
