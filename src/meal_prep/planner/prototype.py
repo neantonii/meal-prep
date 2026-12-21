@@ -201,19 +201,31 @@ def _hinge(
     return h
 
 
+class _Progress(cp_model.CpSolverSolutionCallback):
+    """Prints each better plan: wall time, objective, bound."""
+
+    def on_solution_callback(self) -> None:
+        print(
+            f"  {self.wall_time:8.1f}s  objective {self.objective_value:10.1f}"
+            f"  bound {self.best_objective_bound:10.1f}",
+            flush=True,
+        )
+
+
 def solve(
     recipes: Sequence[Recipe],
     problem: Problem,
     *,
     prior: Prior | None = None,
     neglect_start: Mapping[str, int] | None = None,
-    time_limit_s: float = 60.0,
+    time_limit_s: float | None = 60.0,
     workers: int = 8,
+    progress: bool = False,
 ) -> Outcome:
     """Plan ``problem`` with the prototype objective."""
     prior = prior or Prior()
     by_id = {r.id: r for r in recipes if r.servings.is_integer()}
-    ctx, _ = _build(by_id, problem, scoring=False)
+    ctx, _ = _build(by_id, problem, scoring=False, carry_over=True)
     model = ctx.model
     costs = _Costs()
     planned_days = sorted({s.date for s in problem.slots})
@@ -271,9 +283,10 @@ def solve(
     solver = cp_model.CpSolver()
     solver.parameters.random_seed = 1
     solver.parameters.num_workers = workers
-    solver.parameters.max_time_in_seconds = time_limit_s
+    if time_limit_s is not None:
+        solver.parameters.max_time_in_seconds = time_limit_s
     started = time.monotonic()
-    status = solver.solve(model)
+    status = solver.solve(model, _Progress() if progress else None)
     seconds = time.monotonic() - started
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise RuntimeError(f"no plan: {solver.status_name(status)}")

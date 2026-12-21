@@ -247,10 +247,18 @@ def _slot_order(key: tuple[datetime.date, Mealtime]) -> tuple[datetime.date, int
 
 
 def _build(
-    recipes: Mapping[str, Recipe], problem: Problem, *, scoring: bool
+    recipes: Mapping[str, Recipe],
+    problem: Problem,
+    *,
+    scoring: bool,
+    carry_over: bool = False,
 ) -> tuple[Context, list[str]]:
     """The shared variables: dishes per slot (pins as lower bounds, history
     fixed), batches per session and recipe with their portion limit.
+
+    ``carry_over``: a slot may also take portions from a batch cooked at an
+    earlier session of this plan while it is still good (the prototype
+    objective in ``prototype.py``); otherwise only its own cycle's session.
 
     Scoring: every slot is fixed to its pins and every batch to what it
     has; the hard rules are checked and reported instead of enforced, so
@@ -302,6 +310,13 @@ def _build(
                 continue
             if slot.cycle in sessions:
                 found.add((rid, slot.cycle))
+            if carry_over:
+                for session in sessions:
+                    if session < slot.cycle and (
+                        recipe.freezer_friendly
+                        or (slot.date - session).days <= recipe.fridge_days
+                    ):
+                        found.add((rid, session))
             for batch in problem.batches:
                 if (
                     batch.recipe_id == rid
