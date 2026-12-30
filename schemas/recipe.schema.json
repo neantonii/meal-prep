@@ -8,7 +8,8 @@
         "fresh_salad_veg",
         "one_dish",
         "breakfast",
-        "snacks"
+        "snacks",
+        "comfort_food"
       ],
       "title": "RecipeCategory",
       "type": "string"

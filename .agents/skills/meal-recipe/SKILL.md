@@ -51,7 +51,8 @@ missing. Find candidate pages with web search, fetch 2–3 with curl. A site
 not on the list goes through that file's "Adding a site" step first.
 
 Agree the shape with the user before touching files: title, category (`modular_protein`, `modular_carb`,
-`modular_cooked_veg`, `fresh_salad_veg`, `one_dish`, `breakfast`, `snacks`),
+`modular_cooked_veg`, `fresh_salad_veg`, `one_dish`, `breakfast`, `snacks`,
+`comfort_food`),
 servings, and the ingredient list with quantities in concrete units. Paste the agreed list
 as an FYI — no formal sign-off needed — with 2–3 similar recipes cited
 (URL + what was borrowed: technique, ratios, times/temps). No citations,
@@ -67,6 +68,10 @@ Short of it (soups usually are), raise the meat or add a serving-time
 extra inside the recipe itself (a sourdough slice or croutons, a spoon of
 yogurt or cream cheese), so the card's per-portion macros are the whole
 meal.
+
+A `comfort_food` recipe is a family favourite or treat (layered salads with
+mayo). It has no macro band: keep it faithful to the family recipe. The
+planner never picks it; it goes on the week by hand.
 
 ### 2. Match ingredients, report, fill gaps
 

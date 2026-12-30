@@ -73,6 +73,7 @@ def test_recipe_category_vocabulary_is_pinned():
         RecipeCategory.ONE_DISH,
         RecipeCategory.BREAKFAST,
         RecipeCategory.SNACKS,
+        RecipeCategory.COMFORT_FOOD,
     }, (
         "RecipeCategory vocabulary changed. Adding a category is a product "
         "decision, not an authoring side effect: confirm it with the user "

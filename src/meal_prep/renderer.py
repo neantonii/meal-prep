@@ -65,6 +65,8 @@ def category_display_name(category: RecipeCategory) -> str:
             return "Breakfast"
         case RecipeCategory.SNACKS:
             return "Snacks"
+        case RecipeCategory.COMFORT_FOOD:
+            return "Comfort Food"
         case _ as unreachable:
             assert_never(unreachable)
 
@@ -89,6 +91,8 @@ def category_description(category: RecipeCategory) -> str:
             return "Quick-cook morning meals (oatmeal, eggs & toast)"
         case RecipeCategory.SNACKS:
             return "Quick no-cook bites (cottage cheese, yogurt cups)"
+        case RecipeCategory.COMFORT_FOOD:
+            return "Family favourites and treats (layered salads with mayo)"
         case _ as unreachable:
             assert_never(unreachable)
 

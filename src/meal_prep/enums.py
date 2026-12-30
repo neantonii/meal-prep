@@ -34,6 +34,7 @@ class RecipeCategory(StrEnum):
     ONE_DISH = "one_dish"
     BREAKFAST = "breakfast"
     SNACKS = "snacks"
+    COMFORT_FOOD = "comfort_food"
 
 
 class Aisle(StrEnum):
