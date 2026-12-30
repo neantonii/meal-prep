@@ -985,3 +985,36 @@
     - from: count
       to: g
       factor: 62
+
+- id: navel-oranges
+  name: Navel Oranges
+  step_name: orange
+  aisle: produce
+  storage: refrigerated
+  shelf_life_days: 21
+
+  reference:
+    brand: Voilà by Sobeys
+    product: Orange Large Seedless 1 Count
+    price: 1.69
+
+  macros:
+    unit: g
+    amount: 140
+    calories_kcal: 70.0
+    protein_g: 1.0
+    fat_g: 0.2
+    carbs_g: 17.0
+    fiber_g: 3.0
+    saturated_fat_g: 0.0
+    sugars_g: 13.0
+    sodium_mg: 0.0
+    potassium_mg: 250.0
+
+  conversions:
+    - from: package
+      to: count
+      factor: 1
+    - from: count
+      to: g
+      factor: 140
